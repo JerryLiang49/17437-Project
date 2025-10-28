@@ -1,0 +1,82 @@
+#id_site_name {
+    font-size: xxx-large;
+    font-weight: bold;
+}
+
+.content {
+    margin-left: auto;
+    margin-right: auto;
+    width: 70%;
+    font-family: sans-serif;
+    font-size: x-large;
+    padding: 25px 50px;
+}
+
+.navbar {
+    font-size: large;
+    font-family: sans-serif;
+    text-align: right;
+    padding: 25px 50px;
+    text-decoration: underline;
+}
+
+.post {
+    border-style: solid;
+}
+
+.comment {
+    border-style: dotted;
+}
+
+.comment-list {
+    margin-left: 50px;
+}
+
+.profile_page {
+    justify-content: center;
+}
+
+#id_user_picture {
+    max-width: 50vw;
+    height: auto;
+    margin: auto;
+}
+
+.post_date_time {
+    font-style: italic;
+}
+
+.post_profile {
+    font-style: italic;
+}
+
+header {
+    background-color: lightblue;
+}
+
+th {
+    font-weight: normal;
+    text-align: left;
+}
+
+a {
+     text-decoration: none;
+     color:black;
+}
+
+button {
+    font-size: x-large;
+    padding: 3px;
+}
+
+input {
+    font-size: x-large;
+}
+
+div, form {
+    padding: 4px;
+}
+
+h1 {
+    text-align: center;
+}
