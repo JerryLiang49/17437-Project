@@ -1,0 +1,41 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>Sign in — Lodgr</title>
+    <link rel="stylesheet" href="{% static 'lodgr/css/login.css' %}">
+    <link rel="icon" href="{% static 'favicon.ico' %}">
+  </head>
+  <body>
+    <section class="auth-wrapper">
+      <div class="auth-card">
+        <div class="auth-card__header">
+          <img src="{% static 'logo.svg' %}" alt="" class="brand-mark" aria-hidden="true">
+          <h1 class="auth-title">Welcome to Lodgr</h1>
+          <p class="auth-subtitle">Households, chores, and expenses—organized.</p>
+        </div>
+
+        <div class="auth-card__body">
+          <a class="oauth-btn oauth-btn--google"
+             href="{% url 'social:begin' 'google-oauth2' %}?next={{ request.GET.next|default:'/' }}">
+            <span class="oauth-icon" aria-hidden="true">
+              <img src="{% static 'lodgr/img/google-logo.webp' %}" alt="">
+            </span>
+            <span>Sign in with Google</span>
+          </a>
+
+          <p class="auth-hint">
+            By continuing you agree to our
+            <a href="#" aria-disabled="true">Terms</a> &amp;
+            <a href="#" aria-disabled="true">Privacy</a>.
+          </p>
+        </div>
+      </div>
+    </section>
+  </body>
+</html>

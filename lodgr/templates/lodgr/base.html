@@ -1,37 +1,49 @@
-<!DOCTYPE html>
-<html>
-	<head>
-	    <meta charset="utf-8">
-	    {% load static %}
-		<link href="{% static 'lodgr/css/base.css' %}" rel="stylesheet">
-        <script src="{% static 'lodgr/lodgr.js' %}" type="text/javascript"></script>
-		<title> {% block title %} Social Network {% endblock %} </title>
-	</head>
+{% load static %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>{% block title %}Lodgr{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'lodgr/css/base.css' %}">
+    <link rel="icon" href="{% static 'favicon.ico' %}">
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="/">Lodgr</a>
+        <nav class="nav">
+          {% if request.user.is_authenticated %}
+            <span class="nav-user">Hi, {{ request.user.first_name|default:request.user.username }}</span>
+            <a class="btn btn-ghost" href="{% url 'logout' %}">Sign out</a>
+          {% else %}
+            <a class="btn btn-primary" href="{% url 'login' %}">Sign in</a>
+          {% endif %}
+        </nav>
+      </div>
+    </header>
 
-	<body>
-        <header id="id_header_div">
-            <div id="id_site_name">Blog Master</div>
-            <nav class="navbar">
+    <main class="container">
+      {% if messages %}
+        <div class="messages">
+          {% for message in messages %}
+            <div class="alert {{ message.tags }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
 
-                <!-- {% if request.user.is_authenticated %}
-                    <a id="id_nav_profile" href="{% url 'profile' request.user.username %}">
-                        {{ request.user.first_name }} {{ request.user.last_name }}
-                    </a>
-                    <a id="id_nav_global_stream" href="{% url 'global_stream' %}">Global</a>
-                    <a id="id_nav_follower_stream" href="{% url 'follower_stream' %}">Follower</a>
-                    <a id="id_nav_logout" href="{% url 'logout' %}">Logout</a>
-                {% else %}
-                    {% block header %}
-                    {% endblock %}
-                {% endif %} -->
-                
-            </nav>
-            
-        </header>
+      {% block content %}{% endblock %}
+    </main>
 
-	    <main class="content">
-		    {% block content %}
-		    {% endblock %}
-        </main>
-	</body>
+    <footer class="site-footer">
+      <div class="container">
+        <small>&copy; {{ now|date:"Y" }} Lodgr</small>
+      </div>
+    </footer>
+
+    {% block scripts %}{% endblock %}
+  </body>
 </html>

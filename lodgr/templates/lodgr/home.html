@@ -1,0 +1,76 @@
+{% extends "lodgr/base.html" %}
+
+{% block title %}Home — Lodgr{% endblock %}
+
+{% block content %}
+  {% if household %}
+    <!-- User IS in a household -->
+    <section class="card">
+      <h2>Your Household</h2>
+
+      <dl class="kv">
+        <div>
+          <dt>Name</dt>
+          <dd>{{ household.name|default:"(unnamed)" }}</dd>
+        </div>
+        <div>
+          <dt>Join Code</dt>
+          <dd><code>{{ household.join_code|default:"—" }}</code></dd>
+        </div>
+        <div>
+          <dt>Members</dt>
+          <dd>{{ household.member_count|default:"—" }}</dd>
+        </div>
+      </dl>
+
+      <form method="post" action="/households/leave/" class="mt">
+        {% csrf_token %}
+        <button class="btn btn-ghost danger" type="submit">Leave household</button>
+      </form>
+    </section>
+
+  {% else %}
+    <!-- User is NOT in a household -->
+    <section class="grid-2">
+      <div class="card">
+        <h2>Create a Household</h2>
+        <p class="muted">Start fresh and invite your roommates.</p>
+
+        <form method="post" action="{% url 'household-create' %}" class="stack">
+          {% csrf_token %}
+          <label class="field">
+            <span>Household name</span>
+            <input type="text" name="name" required>
+          </label>
+
+          <label class="field">
+            <span>Password</span>
+            <input type="password" name="password" required>
+          </label>
+
+          <button class="btn btn-primary" type="submit">Create household</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Join a Household</h2>
+        <p class="muted">Got an invite? Enter the join code and password.</p>
+
+        <form method="post" action="/households/join/" class="stack">
+          {% csrf_token %}
+          <label class="field">
+            <span>Join code</span>
+            <input type="text" name="join_code" required>
+          </label>
+
+          <label class="field">
+            <span>Password</span>
+            <input type="password" name="password" required>
+          </label>
+
+          <button class="btn btn-primary" type="submit">Join household</button>
+        </form>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}
