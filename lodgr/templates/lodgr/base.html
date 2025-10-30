@@ -14,8 +14,18 @@
   <body>
     <header class="site-header">
       <div class="container header-inner">
-        <a class="brand" href="/">Lodgr</a>
-        <nav class="nav">
+        <!-- Left side: brand + primary nav -->
+        <div class="left-nav">
+          <a class="brand" href="{% url 'home' %}">Lodgr</a>
+          <nav class="primary-nav">
+            <a class="nav-link" href="/chores/">Chores</a>
+            <a class="nav-link" href="/expenses/">Expenses</a>
+            <a class="nav-link" href="/party/">Party</a>
+          </nav>
+        </div>
+
+        <!-- Right side: auth actions -->
+        <nav class="nav auth-nav">
           {% if request.user.is_authenticated %}
             <span class="nav-user">Hi, {{ request.user.first_name|default:request.user.username }}</span>
             <a class="btn btn-ghost" href="{% url 'logout' %}">Sign out</a>
