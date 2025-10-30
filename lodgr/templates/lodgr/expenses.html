@@ -1,0 +1,111 @@
+{% extends "lodgr/base.html" %}
+
+{% block title %}Expenses — Lodgr{% endblock %}
+
+{% block content %}
+<section class="grid-2">
+  <!-- Create expense -->
+  <div class="card">
+    <h2>Add an Expense</h2>
+    <p class="muted">Split equally among current household members.</p>
+
+    <form method="post" action="{% url 'expense-create' %}" class="stack">
+      {% csrf_token %}
+      <label class="field">
+        <span>Title</span>
+        <input type="text" name="title" placeholder="Groceries" required>
+      </label>
+
+      <label class="field">
+        <span>Total ($)</span>
+        <input type="number" name="total" step="0.01" min="0" placeholder="52.34" required>
+      </label>
+
+      <label class="field">
+        <span>Paid by</span>
+        <select name="paid_by" required>
+          {% for m in members %}
+            <option value="{{ m.id }}">{{ m.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Note (optional)</span>
+        <input type="text" name="note" placeholder="Trader Joe's">
+      </label>
+
+      <button class="btn btn-primary" type="submit">Create & split</button>
+    </form>
+  </div>
+
+  <!-- List expenses -->
+  <div class="card">
+    <h2>Expense History</h2>
+
+    {% if expenses %}
+      <ul class="member-list" style="margin-top:12px;">
+        {% for e in expenses %}
+          <li class="member-row">
+            <div class="member-name" style="gap:10px; flex-wrap:wrap;">
+              <strong>{{ e.title }}</strong>
+              <span class="role-tag">${{ e.total_dollars }}</span>
+              <span class="you-tag">paid by {{ e.paid_by.get_full_name|default:e.paid_by.username }}</span>
+              {% if e.note %}<span class="you-tag">• {{ e.note }}</span>{% endif %}
+            </div>
+
+            <div style="display:flex;gap:8px;">
+              <form method="post" action="{% url 'expense-delete' e.id %}">
+                {% csrf_token %}
+                <button class="icon-btn icon-btn--danger" title="Delete" aria-label="Delete">×</button>
+              </form>
+            </div>
+          </li>
+
+          <!-- Shares table -->
+          <div class="card" style="margin:8px 0 16px;">
+            <table style="width:100%; border-collapse:separate; border-spacing:0 6px;">
+              <thead>
+                <tr class="muted">
+                  <th style="text-align:left;">Member</th>
+                  <th style="text-align:left;">Share</th>
+                  <th style="text-align:left;">Status</th>
+                  <th style="text-align:right;">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for s in e.shares.all %}
+                  <tr>
+                    <td>{{ s.user.get_full_name|default:s.user.username }}</td>
+                    <td>${{ s.amount_dollars }}</td>
+                    <td>
+                      {% if s.status == 'paid' %}
+                        <span class="role-tag">paid</span>
+                      {% else %}
+                        <span class="role-tag" style="background:rgba(255,255,255,0.12)">unpaid</span>
+                      {% endif %}
+                    </td>
+                    <td style="text-align:right;">
+                      <form method="post" action="{% url 'expense-share-toggle' s.id %}" style="display:inline;">
+                        {% csrf_token %}
+                        <button class="icon-btn" title="Toggle paid" aria-label="Toggle paid">
+                          {% if s.status == 'paid' %}↺{% else %}✓{% endif %}
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                {% empty %}
+                  <tr><td colspan="4" class="muted">No shares</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted" style="margin-top:8px;">No expenses yet. Add one on the left.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

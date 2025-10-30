@@ -1,11 +1,33 @@
 from django.contrib import messages
+from django.contrib.auth import logout as auth_logout
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.shortcuts import redirect, render
-from django.contrib.auth import logout as auth_logout
+from django.shortcuts import redirect, render, get_object_or_404
+from django.utils import timezone
+from decimal import Decimal, ROUND_HALF_UP
 
-from lodgr.models import Household, Membership
+from lodgr.models import (
+    Household, Membership,
+    Chore, ChoreStatus,
+    Expense, ExpenseShare, ShareStatus,
+    Event, RSVP, RSVPStatus,
+)
 
+
+# ===== Common small helpers =====
+
+def _require_membership(request):
+    mem = (Membership.objects
+           .select_related("household")
+           .filter(user=request.user)
+           .first())
+    if not mem:
+        messages.error(request, "Join or create a household to use this page.")
+        return None, None
+    return mem, mem.household
+
+
+# ===== Auth pages =====
 
 def login(request):
     return render(request, "lodgr/login.html")
@@ -16,15 +38,39 @@ def logout(request):
     return redirect("login")
 
 
+# ===== Home (household dashboard) =====
+
 @login_required
 def home(request):
-    membership = (
+    mem = (
         Membership.objects.select_related("household")
         .filter(user=request.user)
         .first()
     )
-    household = membership.household if membership else None
-    return render(request, "lodgr/home.html", {"household": household})
+    household = mem.household if mem else None
+
+    is_owner = False
+    members = []
+    if household:
+        is_owner = (mem.role == "owner") or (household.owner_id == request.user.id)
+        qs = (Membership.objects
+              .select_related("user")
+              .filter(household=household)
+              .order_by("user__first_name", "user__username"))
+        for m in qs:
+            members.append({
+                "user_id": m.user_id,
+                "name": (m.user.get_full_name() or m.user.username),
+                "you": (m.user_id == request.user.id),
+                "is_owner": (m.role == "owner") or (household.owner_id == m.user_id),
+            })
+
+    return render(request, "lodgr/home.html", {
+        "household": household,
+        "is_owner": is_owner,
+        "members": members,
+        "member_count": len(members),
+    })
 
 
 @login_required
@@ -39,37 +85,29 @@ def createHousehold(request):
 
     name = (request.POST.get("name") or "").strip()
     password = request.POST.get("password") or ""
-
     if not name or not password:
         messages.error(request, "Household name and password are required.")
         return redirect("home")
 
-    # Generate a unique join_code
     for _ in range(10):
         code = Household.generate_join_code()
         if not Household.objects.filter(join_code=code).exists():
             break
     else:
-        messages.error(request, "Couldn’t generate a join code. Please try again.")
+        messages.error(request, "Couldn’t generate a join code. Try again.")
         return redirect("home")
 
     h = Household(name=name, owner=request.user, join_code=code)
     h.set_password(password)
     h.save()
     Membership.objects.create(user=request.user, household=h, role="owner")
-
-    messages.success(
-        request, f'Household "{h.name}" created. Share this join code: {h.join_code}'
-    )
+    messages.success(request, f'Household "{h.name}" created. Share code: {h.join_code}')
     return redirect("home")
 
 
 @login_required
 @transaction.atomic
 def join_household(request):
-    """
-    POST: join an existing household using join_code and password.
-    """
     if request.method != "POST":
         return redirect("home")
 
@@ -79,7 +117,6 @@ def join_household(request):
 
     join_code = (request.POST.get("join_code") or "").strip().upper()
     password = request.POST.get("password") or ""
-
     if not join_code or not password:
         messages.error(request, "Join code and password are required.")
         return redirect("home")
@@ -102,46 +139,411 @@ def join_household(request):
 @login_required
 @transaction.atomic
 def leave_household(request):
-    """
-    POST: leave the current household.
-    - If user is owner and there are other members: block (must transfer ownership).
-    - If user is owner and last member: delete the household.
-    - Otherwise: just remove membership.
-    """
     if request.method != "POST":
         return redirect("home")
 
-    membership = (
-        Membership.objects.select_for_update()
-        .select_related("household")
-        .filter(user=request.user)
-        .first()
-    )
-    if not membership:
+    mem = (Membership.objects
+           .select_for_update()
+           .select_related("household")
+           .filter(user=request.user)
+           .first())
+    if not mem:
         messages.info(request, "You’re not in a household.")
         return redirect("home")
 
-    household = membership.household
-
-    # Count members (including self)
-    member_count = Membership.objects.filter(household=household).count()
-    is_owner = membership.role == "owner" or household.owner_id == request.user.id
+    h = mem.household
+    member_count = Membership.objects.filter(household=h).count()
+    is_owner = (mem.role == "owner") or (h.owner_id == request.user.id)
 
     if is_owner and member_count > 1:
-        messages.error(
-            request,
-            "You are the household owner. Transfer ownership or remove other members before leaving.",
-        )
+        messages.error(request, "You are the owner. Transfer ownership or remove other members first.")
         return redirect("home")
 
-    # Remove this membership (may cascade to delete the household next)
-    membership.delete()
-
+    mem.delete()
     if is_owner and member_count == 1:
-        # That was the last member; delete the household
-        household.delete()
+        h.delete()
         messages.success(request, "You left and the household was deleted (no members remained).")
     else:
         messages.success(request, "You left the household.")
-
     return redirect("home")
+
+
+@login_required
+@transaction.atomic
+def remove_member(request, user_id: int):
+    if request.method != "POST":
+        return redirect("home")
+
+    your_mem = (Membership.objects
+                .select_for_update()
+                .select_related("household")
+                .filter(user=request.user)
+                .first())
+    if not your_mem:
+        messages.error(request, "You’re not in a household.")
+        return redirect("home")
+
+    h = your_mem.household
+    is_owner = (your_mem.role == "owner") or (h.owner_id == request.user.id)
+    if not is_owner:
+        messages.error(request, "Only the household owner can remove members.")
+        return redirect("home")
+
+    if user_id == request.user.id:
+        messages.error(request, "Use Leave Household to remove yourself.")
+        return redirect("home")
+
+    target = Membership.objects.filter(household=h, user_id=user_id).first()
+    if not target:
+        messages.error(request, "Member not found.")
+        return redirect("home")
+
+    if (target.role == "owner") or (h.owner_id == target.user_id):
+        messages.error(request, "You cannot remove the household owner.")
+        return redirect("home")
+
+    target.delete()
+    messages.success(request, "Member removed from the household.")
+    return redirect("home")
+
+
+# ===== Chores =====
+
+@login_required
+def chores(request):
+    mem, household = _require_membership(request)
+    if not mem:
+        return redirect("home")
+
+    chores_qs = (Chore.objects
+                 .select_related("assigned_to")
+                 .filter(household=household)
+                 .order_by("status", "due_date", "-created_at"))
+
+    members_qs = (Membership.objects
+                  .select_related("user")
+                  .filter(household=household)
+                  .order_by("user__first_name", "user__username"))
+
+    members = [{"id": m.user_id, "name": (m.user.get_full_name() or m.user.username)} for m in members_qs]
+
+    return render(request, "lodgr/chores.html", {
+        "household": household,
+        "chores": chores_qs,
+        "members": members,
+        "ChoreStatus": ChoreStatus,
+    })
+
+
+@login_required
+@transaction.atomic
+def chore_create(request):
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("chores")
+
+    title = (request.POST.get("title") or "").strip()
+    assigned_to_id = request.POST.get("assigned_to") or ""
+    due = (request.POST.get("due_date") or "").strip()
+
+    if not title:
+        messages.error(request, "Title is required.")
+        return redirect("chores")
+
+    assigned_to = None
+    if assigned_to_id and Membership.objects.filter(household=household, user_id=assigned_to_id).exists():
+        from django.contrib.auth import get_user_model
+        assigned_to = get_user_model().objects.filter(id=assigned_to_id).first()
+
+    due_date = None
+    if due:
+        try:
+            from datetime import datetime
+            due_date = datetime.strptime(due, "%Y-%m-%d").date()
+        except ValueError:
+            messages.error(request, "Invalid due date.")
+            return redirect("chores")
+
+    Chore.objects.create(
+        household=household,
+        title=title,
+        assigned_to=assigned_to,
+        due_date=due_date,
+        created_by=request.user,
+    )
+    messages.success(request, "Chore created.")
+    return redirect("chores")
+
+
+@login_required
+@transaction.atomic
+def chore_toggle_done(request, chore_id: int):
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("chores")
+
+    chore = get_object_or_404(Chore.objects.select_for_update(), id=chore_id, household=household)
+    chore.status = ChoreStatus.DONE if chore.status != ChoreStatus.DONE else ChoreStatus.TODO
+    chore.save(update_fields=["status", "updated_at"])
+    return redirect("chores")
+
+
+@login_required
+@transaction.atomic
+def chore_delete(request, chore_id: int):
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("chores")
+
+    chore = get_object_or_404(Chore.objects.select_for_update(), id=chore_id, household=household)
+    is_owner = (mem.role == "owner") or (household.owner_id == request.user.id)
+    if chore.created_by_id != request.user.id and not is_owner:
+        messages.error(request, "Only the creator or household owner can delete this chore.")
+        return redirect("chores")
+
+    chore.delete()
+    messages.success(request, "Chore deleted.")
+    return redirect("chores")
+
+
+# ===== Expenses =====
+# lodgr/views.py (only the expenses() view)
+@login_required
+def expenses(request):
+    mem, household = _require_membership(request)
+    if not mem:
+        return redirect("home")
+
+    # Pull expenses and prefetch their shares (and share users)
+    expenses_qs = (
+        Expense.objects
+        .filter(household=household)
+        .select_related("paid_by")
+        .prefetch_related("shares__user")
+        .order_by("-created_at")
+    )
+
+    # Members for the "paid by" dropdown
+    members_qs = (
+        Membership.objects
+        .select_related("user")
+        .filter(household=household)
+        .order_by("user__first_name", "user__username")
+    )
+    members = [{"id": m.user_id, "name": (m.user.get_full_name() or m.user.username)} for m in members_qs]
+
+    return render(request, "lodgr/expenses.html", {
+        "household": household,
+        "expenses": expenses_qs,
+        "members": members,
+        "ShareStatus": ShareStatus,
+    })
+
+
+
+@login_required
+@transaction.atomic
+def expense_create(request):
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("expenses")
+
+    title = (request.POST.get("title") or "").strip()
+    amount_str = (request.POST.get("total") or "").strip()
+    paid_by_id = (request.POST.get("paid_by") or "").strip()
+    note = (request.POST.get("note") or "").strip()
+
+    if not title or not amount_str or not paid_by_id:
+        messages.error(request, "Title, amount, and payer are required.")
+        return redirect("expenses")
+
+    # Validate payer is a household member
+    if not Membership.objects.filter(household=household, user_id=paid_by_id).exists():
+        messages.error(request, "Payer must be a household member.")
+        return redirect("expenses")
+
+    # Parse dollars → cents safely
+    try:
+        amt = (Decimal(amount_str).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        total_cents = int(amt * 100)
+    except Exception:
+        messages.error(request, "Invalid amount.")
+        return redirect("expenses")
+
+    expense = Expense.objects.create(
+        household=household,
+        title=title,
+        total_cents=total_cents,
+        paid_by_id=int(paid_by_id),
+        created_by=request.user,
+        note=note,
+    )
+
+    # Equal split across current members
+    member_ids = list(Membership.objects.filter(household=household).values_list("user_id", flat=True))
+    if not member_ids:
+        messages.warning(request, "No members to split with; expense created without shares.")
+        return redirect("expenses")
+
+    # Split cents as evenly as possible (distribute remainder to first N)
+    per = total_cents // len(member_ids)
+    remainder = total_cents % len(member_ids)
+    for idx, uid in enumerate(member_ids):
+        share_cents = per + (1 if idx < remainder else 0)
+        ExpenseShare.objects.create(
+            expense=expense,
+            user_id=uid,
+            amount_cents=share_cents,
+            status=ShareStatus.UNPAID if uid != expense.paid_by_id else ShareStatus.PAID,  # payer considered paid
+            paid_at=timezone.now() if uid == expense.paid_by_id else None,
+        )
+
+    messages.success(request, "Expense created and split equally.")
+    return redirect("expenses")
+
+
+@login_required
+@transaction.atomic
+def expense_share_toggle(request, share_id: int):
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("expenses")
+
+    share = get_object_or_404(
+        ExpenseShare.objects.select_for_update().select_related("expense"),
+        id=share_id, expense__household=household
+    )
+
+    # Allow the share owner, the expense payer, or household owner to toggle
+    is_owner = (mem.role == "owner") or (household.owner_id == request.user.id)
+    if share.user_id != request.user.id and share.expense.paid_by_id != request.user.id and not is_owner:
+        messages.error(request, "You cannot change this share’s status.")
+        return redirect("expenses")
+
+    if share.status == ShareStatus.PAID:
+        share.status = ShareStatus.UNPAID
+        share.paid_at = None
+    else:
+        share.status = ShareStatus.PAID
+        share.paid_at = timezone.now()
+    share.save(update_fields=["status", "paid_at", "updated_at"])
+    return redirect("expenses")
+
+
+@login_required
+@transaction.atomic
+def expense_delete(request, expense_id: int):
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("expenses")
+
+    exp = get_object_or_404(Expense.objects.select_for_update(), id=expense_id, household=household)
+    is_owner = (mem.role == "owner") or (household.owner_id == request.user.id)
+    if exp.created_by_id != request.user.id and not is_owner:
+        messages.error(request, "Only the creator or household owner can delete this expense.")
+        return redirect("expenses")
+
+    exp.delete()
+    messages.success(request, "Expense deleted.")
+    return redirect("expenses")
+
+
+# ===== Party (Events & RSVPs) =====
+
+@login_required
+def party(request):
+    mem, household = _require_membership(request)
+    if not mem:
+        return redirect("home")
+
+    events_qs = (Event.objects
+                 .filter(household=household)
+                 .order_by("starts_at"))
+
+    # Pull RSVPs for current user to show buttons state
+    my_rsvps = {r.event_id: r.status for r in RSVP.objects.filter(event__household=household, user=request.user)}
+    return render(request, "lodgr/party.html", {
+        "household": household,
+        "events": events_qs,
+        "my_rsvps": my_rsvps,
+        "RSVPStatus": RSVPStatus,
+        "now": timezone.now(),
+    })
+
+
+@login_required
+@transaction.atomic
+def event_create(request):
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("party")
+
+    title = (request.POST.get("title") or "").strip()
+    starts = (request.POST.get("starts_at") or "").strip()
+    ends = (request.POST.get("ends_at") or "").strip()
+    desc = (request.POST.get("description") or "").strip()
+
+    if not title or not starts:
+        messages.error(request, "Title and start time are required.")
+        return redirect("party")
+
+    try:
+        # Expecting HTML datetime-local format: YYYY-MM-DDTHH:MM
+        from datetime import datetime
+        starts_at = datetime.strptime(starts, "%Y-%m-%dT%H:%M")
+        starts_at = timezone.make_aware(starts_at, timezone.get_current_timezone())
+        ends_at = None
+        if ends:
+            ends_at = datetime.strptime(ends, "%Y-%m-%dT%H:%M")
+            ends_at = timezone.make_aware(ends_at, timezone.get_current_timezone())
+    except ValueError:
+        messages.error(request, "Invalid date/time.")
+        return redirect("party")
+
+    ev = Event.objects.create(
+        household=household,
+        title=title,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        description=desc,
+        created_by=request.user,
+    )
+    # Default RSVP for creator: Going
+    RSVP.objects.update_or_create(event=ev, user=request.user, defaults={"status": RSVPStatus.GOING})
+    messages.success(request, "Event created.")
+    return redirect("party")
+
+
+@login_required
+@transaction.atomic
+def event_rsvp(request, event_id: int, status: str):
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("party")
+
+    if status not in RSVPStatus.values:
+        messages.error(request, "Invalid RSVP.")
+        return redirect("party")
+
+    ev = get_object_or_404(Event.objects.select_for_update(), id=event_id, household=household, canceled=False)
+    RSVP.objects.update_or_create(event=ev, user=request.user, defaults={"status": status})
+    return redirect("party")
+
+
+@login_required
+@transaction.atomic
+def event_cancel(request, event_id: int):
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("party")
+
+    ev = get_object_or_404(Event.objects.select_for_update(), id=event_id, household=household)
+    is_owner = (mem.role == "owner") or (household.owner_id == request.user.id)
+    if ev.created_by_id != request.user.id and not is_owner:
+        messages.error(request, "Only the creator or household owner can cancel this event.")
+        return redirect("party")
+
+    ev.canceled = True
+    ev.save(update_fields=["canceled", "updated_at"])
+    messages.success(request, "Event canceled.")
+    return redirect("party")

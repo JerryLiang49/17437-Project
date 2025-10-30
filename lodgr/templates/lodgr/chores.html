@@ -1,0 +1,82 @@
+{% extends "lodgr/base.html" %}
+
+{% block title %}Chores — Lodgr{% endblock %}
+
+{% block content %}
+<section class="grid-2">
+  <!-- Create chore -->
+  <div class="card">
+    <h2>Create a Chore</h2>
+    <p class="muted">Assign to a roommate and optionally set a due date.</p>
+
+    <form method="post" action="{% url 'chore-create' %}" class="stack">
+      {% csrf_token %}
+      <label class="field">
+        <span>Title</span>
+        <input type="text" name="title" placeholder="Take out trash" required>
+      </label>
+
+      <label class="field">
+        <span>Assign to</span>
+        <select name="assigned_to">
+          <option value="">— Unassigned —</option>
+          {% for m in members %}
+            <option value="{{ m.id }}">{{ m.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Due date</span>
+        <input type="date" name="due_date">
+      </label>
+
+      <button class="btn btn-primary" type="submit">Add chore</button>
+    </form>
+  </div>
+
+  <!-- List chores -->
+  <div class="card">
+    <h2>Chore List</h2>
+    {% if chores %}
+      <ul class="member-list" style="margin-top:12px;">
+        {% for c in chores %}
+          <li class="member-row">
+            <div class="member-name" style="gap:10px; flex-wrap:wrap;">
+              <strong>{{ c.title }}</strong>
+              {% if c.assigned_to %}
+                <span class="role-tag">→ {{ c.assigned_to.get_full_name|default:c.assigned_to.username }}</span>
+              {% else %}
+                <span class="role-tag">Unassigned</span>
+              {% endif %}
+              {% if c.due_date %}
+                <span class="you-tag">due {{ c.due_date }}</span>
+              {% endif %}
+              {% if c.status == ChoreStatus.DONE %}
+                <span class="role-tag">done</span>
+              {% elif c.is_overdue %}
+                <span class="role-tag" style="background:rgba(255,93,115,0.16);border-color:rgba(255,93,115,0.35)">overdue</span>
+              {% endif %}
+            </div>
+
+            <div style="display:flex;gap:8px;">
+              <form method="post" action="{% url 'chore-toggle' c.id %}">
+                {% csrf_token %}
+                <button class="icon-btn" title="Toggle done" aria-label="Toggle done">
+                  {% if c.status == ChoreStatus.DONE %}↺{% else %}✓{% endif %}
+                </button>
+              </form>
+              <form method="post" action="{% url 'chore-delete' c.id %}">
+                {% csrf_token %}
+                <button class="icon-btn icon-btn--danger" title="Delete" aria-label="Delete">×</button>
+              </form>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted" style="margin-top:8px;">No chores yet. Add one on the left.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

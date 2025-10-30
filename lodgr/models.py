@@ -1,14 +1,10 @@
-
-from __future__ import annotations
-from django.db import models
-
-# Create your models here.
 # lodgr/models.py
+from __future__ import annotations
 
 import secrets
-from datetime import timedelta
+from datetime import timedelta, date, datetime
+from decimal import Decimal, ROUND_HALF_UP
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password, check_password
 from django.db import models
@@ -17,38 +13,32 @@ from django.utils import timezone
 User = get_user_model()
 
 
+# ===== Base =====
+
 class TimeStampedModel(models.Model):
-    """Abstract base with created/updated timestamps."""
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
-
     class Meta:
         abstract = True
 
 
+# ===== Profile (optional) =====
+
 class Profile(TimeStampedModel):
-    """Optional user profile; useful for later features (points, avatar, etc.)."""
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     bio = models.TextField(blank=True)
     image = models.ImageField(upload_to='profile_pics/', blank=True)
     points = models.IntegerField(default=0)
-
     def __str__(self) -> str:
         return f"Profile({self.user.username})"
 
 
+# ===== Household & Membership =====
+
 class Household(TimeStampedModel):
-    """
-    A Household that users can join via invite + password.
-    We store a hashed password (like a shared secret) per household.
-    """
     name = models.CharField(max_length=120)
-    owner = models.ForeignKey(
-        User, on_delete=models.PROTECT, related_name="owned_households"
-    )
-    # Short, human-friendly code users can type/share (e.g., ABC123).
+    owner = models.ForeignKey(User, on_delete=models.PROTECT, related_name="owned_households")
     join_code = models.CharField(max_length=12, unique=True, db_index=True)
-    # Hashed password for joining (do NOT store plaintext).
     password_hash = models.CharField(max_length=128)
 
     class Meta:
@@ -60,20 +50,18 @@ class Household(TimeStampedModel):
     def __str__(self) -> str:
         return f"Household({self.name}, code={self.join_code})"
 
-    # ---- Password helpers ----
     def set_password(self, raw_password: str) -> None:
         self.password_hash = make_password(raw_password)
 
     def check_password(self, raw_password: str) -> bool:
         return check_password(raw_password, self.password_hash)
 
-    # ---- Membership helpers ----
     @property
     def member_count(self) -> int:
-        return self.memberships.count()
+        return Membership.objects.filter(household=self).count()
 
     def is_member(self, user: User) -> bool:
-        return self.memberships.filter(user=user).exists()
+        return Membership.objects.filter(household=self, user=user).exists()
 
     def is_owner(self, user: User) -> bool:
         return self.owner_id == getattr(user, "id", None)
@@ -84,24 +72,14 @@ class Household(TimeStampedModel):
         )
         return membership
 
-    # ---- Factory for join_code ----
     @staticmethod
     def generate_join_code(length: int = 6) -> str:
-        # Uppercase letters + digits, no ambiguous chars like 0/O, 1/I.
         alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         return "".join(secrets.choice(alphabet) for _ in range(length))
 
 
 class Membership(TimeStampedModel):
-    """
-    User ↔ Household relationship. A user can be in at most one household for MVP.
-    If you plan to support multiple households per user later, remove the unique
-    constraint on `user`.
-    """
-    ROLE_CHOICES = (
-        ("owner", "Owner"),
-        ("member", "Member"),
-    )
+    ROLE_CHOICES = (("owner", "Owner"), ("member", "Member"))
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="memberships")
     household = models.ForeignKey(Household, on_delete=models.CASCADE, related_name="memberships")
     role = models.CharField(max_length=10, choices=ROLE_CHOICES, default="member")
@@ -122,10 +100,6 @@ class Membership(TimeStampedModel):
 
 
 class Invite(TimeStampedModel):
-    """
-    A household-scoped invite that can expire or have limited uses.
-    Users still must know the household password to join (defense-in-depth).
-    """
     household = models.ForeignKey(Household, on_delete=models.CASCADE, related_name="invites")
     token = models.CharField(max_length=22, unique=True, db_index=True)
     expires_at = models.DateTimeField(null=True, blank=True)
@@ -144,13 +118,10 @@ class Invite(TimeStampedModel):
         status = "revoked" if self.revoked else "active"
         return f"Invite({self.household.join_code}, {self.token[:6]}…, {status})"
 
-    # ---- Token factory ----
     @staticmethod
     def generate_token() -> str:
-        # URL-safe token ~16 bytes → ~22 chars; good for share links
         return secrets.token_urlsafe(16)
 
-    # ---- Validity & consumption ----
     def is_valid(self) -> bool:
         if self.revoked:
             return False
@@ -161,9 +132,6 @@ class Invite(TimeStampedModel):
         return True
 
     def consume(self, *, increment: int = 1) -> None:
-        """
-        Mark the invite as used (atomic in view via select_for_update or F()).
-        """
         if not self.is_valid():
             raise ValueError("Invite is no longer valid.")
         self.used_count += increment
@@ -182,3 +150,123 @@ class Invite(TimeStampedModel):
             inv.expires_at = timezone.now() + timedelta(hours=ttl_hours)
         inv.save()
         return inv
+
+
+# ===== Chores =====
+
+class ChoreStatus(models.TextChoices):
+    TODO = "todo", "To do"
+    DONE = "done", "Done"
+
+
+class Chore(TimeStampedModel):
+    household = models.ForeignKey(Household, on_delete=models.CASCADE, related_name="chores")
+    title = models.CharField(max_length=200)
+    assigned_to = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="assigned_chores")
+    due_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=ChoreStatus.choices, default=ChoreStatus.TODO)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="created_chores")
+
+    class Meta:
+        ordering = ["status", "due_date", "-created_at"]
+        indexes = [
+            models.Index(fields=["household", "status"]),
+            models.Index(fields=["assigned_to"]),
+        ]
+
+    def __str__(self) -> str:
+        who = self.assigned_to.get_full_name() or self.assigned_to.username if self.assigned_to else "Unassigned"
+        return f"Chore({self.title} → {who})"
+
+    @property
+    def is_overdue(self) -> bool:
+        return bool(self.due_date and self.status != ChoreStatus.DONE and self.due_date < date.today())
+
+
+# ===== Expenses =====
+
+class Expense(TimeStampedModel):
+    household = models.ForeignKey(Household, on_delete=models.CASCADE, related_name="expenses")
+    title = models.CharField(max_length=200)
+    total_cents = models.IntegerField()  # store in cents to avoid float errors
+    paid_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="expenses_paid")
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="expenses_created")
+    note = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["household", "-created_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"Expense({self.title}, ${self.total_dollars})"
+
+    @property
+    def total_dollars(self) -> str:
+        return f"{Decimal(self.total_cents) / Decimal(100):.2f}"
+
+
+class ShareStatus(models.TextChoices):
+    UNPAID = "unpaid", "Unpaid"
+    PAID = "paid", "Paid"
+
+
+class ExpenseShare(TimeStampedModel):
+    expense = models.ForeignKey(Expense, on_delete=models.CASCADE, related_name="shares")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="expense_shares")
+    amount_cents = models.IntegerField()
+    status = models.CharField(max_length=10, choices=ShareStatus.choices, default=ShareStatus.UNPAID)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = (("expense", "user"),)
+        indexes = [
+            models.Index(fields=["user", "status"]),
+        ]
+
+    @property
+    def amount_dollars(self) -> str:
+        return f"{Decimal(self.amount_cents) / Decimal(100):.2f}"
+
+
+# ===== Party / Events =====
+
+class RSVPStatus(models.TextChoices):
+    GOING = "going", "Going"
+    MAYBE = "maybe", "Maybe"
+    DECLINED = "declined", "Not going"
+
+
+class Event(TimeStampedModel):
+    household = models.ForeignKey(Household, on_delete=models.CASCADE, related_name="events")
+    title = models.CharField(max_length=200)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    description = models.TextField(blank=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="events_created")
+    canceled = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["starts_at"]
+        indexes = [
+            models.Index(fields=["household", "starts_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"Event({self.title} @ {self.starts_at})"
+
+
+class RSVP(TimeStampedModel):
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="rsvps")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="rsvps")
+    status = models.CharField(max_length=10, choices=RSVPStatus.choices, default=RSVPStatus.GOING)
+
+    class Meta:
+        unique_together = (("event", "user"),)
+        indexes = [
+            models.Index(fields=["event", "status"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"RSVP({self.user_id} → {self.event_id}: {self.status})"

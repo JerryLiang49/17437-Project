@@ -130,16 +130,8 @@ input:focus { outline: none; border-color: rgba(255,255,255,0.18); }
 
 /* Members list UI (already provided earlier) */
 .member-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
-.member-row {
-  display: grid;
-  grid-template-columns: 40px 1fr auto;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel-2);
-}
+
+
 .member-id { position: relative; width: 40px; height: 40px; }
 .avatar {
   width: 40px; height: 40px; border-radius: 50%;
@@ -179,3 +171,70 @@ input:focus { outline: none; border-color: rgba(255,255,255,0.18); }
 
 /* Only the household owner sees the X buttons */
 .household.is-owner .member-kick { display: inline-flex; }
+
+/* Layout for member rows: name | action button */
+.member-row {
+  display: grid;
+  grid-template-columns: 1fr auto; /* name expands, button stays snug */
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+
+/* Compact icon button */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+}
+.icon-btn:hover {
+  background: rgba(255,255,255,0.06);
+  color: #fff;
+  border-color: rgba(255,255,255,0.18);
+}
+.icon-btn--danger {
+  color: #ffd7dd;
+  border-color: rgba(255, 93, 115, 0.35);
+}
+.icon-btn--danger:hover {
+  background: rgba(255, 93, 115, 0.12);
+  color: #fff;
+  border-color: rgba(255, 93, 115, 0.55);
+}
+
+/* Keep the name on the left, no overlap */
+.member-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;              /* allow truncation if super long */
+}
+.member-name > * {
+  white-space: nowrap;
+}
+
+
+/* in base.css */
+select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+}
+select:focus { outline: none; border-color: rgba(255,255,255,0.18); }
+
+.btn.active { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.18); }

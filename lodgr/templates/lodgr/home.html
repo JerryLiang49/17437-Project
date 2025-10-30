@@ -4,50 +4,49 @@
 
 {% block content %}
   {% if household %}
-  <section class="card mt">
-    <h2>Your Household</h2>
-    <dl class="kv">
-      <div>
-        <dt>Name</dt><dd>{{ household.name|default:"(unnamed)" }}</dd>
-      </div>
-      <div>
-        <dt>Join Code</dt><dd><code>{{ household.join_code|default:"—" }}</code></dd>
-      </div>
-      <div>
-        <dt>Members</dt><dd>{{ members|length }}</dd>
-      </div>
-    </dl>
-  </section>
+    <!-- In a household -->
+    <section class="card">
+      <h2>Your Household</h2>
 
-  <!-- Members list is visible to all; owner-only controls are CSS-gated -->
-  <section class="card mt household {% if is_owner %}is-owner{% endif %}">
+      <dl class="kv">
+        <div>
+          <dt>Name</dt>
+          <dd>{{ household.name|default:"(unnamed)" }}</dd>
+        </div>
+        <div>
+          <dt>Join Code</dt>
+          <dd><code>{{ household.join_code|default:"—" }}</code></dd>
+        </div>
+        <div>
+          <dt>Members</dt>
+          <dd>{{ member_count|default:members|length }}</dd>
+        </div>
+      </dl>
+
+      <form method="post" action="{% url 'household-leave' %}" class="mt">
+        {% csrf_token %}
+        <button class="btn btn-ghost danger" type="submit">Leave household</button>
+      </form>
+    </section>
+
+   <section class="card mt">
     <h3>Members</h3>
     <ul class="member-list">
       {% for m in members %}
         <li class="member-row">
-          <span class="member-id">
-            {% if m.avatar %}
-              <img class="avatar" src="{{ m.avatar }}" alt="">
-            {% else %}
-              <span class="avatar-fallback">{{ m.name|first|upper }}</span>
-            {% endif %}
-          </span>
-
           <span class="member-name">
             {{ m.name }}{% if m.you %} <span class="you-tag">(you)</span>{% endif %}
             {% if m.is_owner %} <span class="role-tag">owner</span>{% endif %}
           </span>
 
-          {# X button is in the DOM but:
-             - never rendered for yourself or the owner row
-             - CSS hides it unless .is-owner is on a parent #}
-          {% if not m.you and not m.is_owner %}
-            <form method="post" action="{% url 'household-member-remove' m.user_id %}">
+          {% if is_owner and not m.you %}
+            {% url 'household-member-remove' m.user_id as kick_url %}
+            <form method="post" action="{{ kick_url }}">
               {% csrf_token %}
-              <button class="member-kick" type="submit" aria-label="Remove">X</button>
+              <button class="icon-btn icon-btn--danger" type="submit" aria-label="Remove member">
+                ×
+              </button>
             </form>
-          {% else %}
-            <span class="spacer"></span>
           {% endif %}
         </li>
       {% empty %}
@@ -55,7 +54,50 @@
       {% endfor %}
     </ul>
   </section>
-{% else %}
-  {# ... your create/join UI ... #}
-{% endif %}
+
+
+  {% else %}
+    <!-- Not in a household: Create or Join -->
+    <section class="grid-2">
+      <div class="card">
+        <h2>Create a Household</h2>
+        <p class="muted">Start fresh and invite your roommates.</p>
+
+        <form method="post" action="{% url 'household-create' %}" class="stack">
+          {% csrf_token %}
+          <label class="field">
+            <span>Household name</span>
+            <input type="text" name="name" required>
+          </label>
+
+          <label class="field">
+            <span>Password</span>
+            <input type="password" name="password" required>
+          </label>
+
+          <button class="btn btn-primary" type="submit">Create household</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Join a Household</h2>
+        <p class="muted">Got an invite? Enter the join code and password.</p>
+
+        <form method="post" action="{% url 'household-join' %}" class="stack">
+          {% csrf_token %}
+          <label class="field">
+            <span>Join code</span>
+            <input type="text" name="join_code" required>
+          </label>
+
+          <label class="field">
+            <span>Password</span>
+            <input type="password" name="password" required>
+          </label>
+
+          <button class="btn btn-primary" type="submit">Join household</button>
+        </form>
+      </div>
+    </section>
+  {% endif %}
 {% endblock %}
