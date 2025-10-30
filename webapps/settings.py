@@ -144,7 +144,8 @@ SOCIAL_AUTH_GOOGLE_OAUTH2_EXTRA_DATA = ['fullname', 'picture']
 # Used by the @login_required decorator to redirect to the login action
 
 # LOGIN_URL = '/oauth/login/google-oauth2/'
-LOGIN_URL = BASE_DIR / 'lodgr/templates/lodgr/login.html'
+# LOGIN_URL = BASE_DIR / 'lodgr/templates/lodgr/login.html'
+LOGIN_URL = 'login'
 
 # Default URL to redirect to after a user logs in.
 LOGIN_REDIRECT_URL = '/'
