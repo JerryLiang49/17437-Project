@@ -24,6 +24,7 @@ urlpatterns = [
     path('chores/create/', views.chore_create, name='chore-create'),
     path('chores/<int:chore_id>/toggle/', views.chore_toggle_done, name='chore-toggle'),
     path('chores/<int:chore_id>/delete/', views.chore_delete, name='chore-delete'),
+    path('chores/assign/', views.chore_assign, name='chore-assign'),
 
     # ===== Expenses =====
     path('expenses/', views.expenses, name='expenses'),

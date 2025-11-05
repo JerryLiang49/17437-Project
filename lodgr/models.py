@@ -7,6 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password, check_password
+from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -166,6 +167,13 @@ class Chore(TimeStampedModel):
     due_date = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=12, choices=ChoreStatus.choices, default=ChoreStatus.TODO)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="created_chores")
+
+    # NEW: difficulty 1–5, 1 easiest, 5 hardest
+    difficulty = models.IntegerField(
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(5)],
+        help_text="Difficulty rating 1 (easiest) — 5 (hardest)",
+    )
 
     class Meta:
         ordering = ["status", "due_date", "-created_at"]

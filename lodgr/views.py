@@ -5,6 +5,10 @@ from django.db import transaction
 from django.shortcuts import redirect, render, get_object_or_404
 from django.utils import timezone
 from decimal import Decimal, ROUND_HALF_UP
+from random import shuffle
+from django.contrib import messages
+from django.db import transaction
+from django.contrib.auth import get_user_model
 
 from lodgr.models import (
     Household, Membership,
@@ -215,22 +219,36 @@ def chores(request):
     if not mem:
         return redirect("home")
 
+    # All chores for the household (select_related to avoid extra queries)
     chores_qs = (Chore.objects
                  .select_related("assigned_to")
                  .filter(household=household)
                  .order_by("status", "due_date", "-created_at"))
 
+    # Members in household
     members_qs = (Membership.objects
                   .select_related("user")
                   .filter(household=household)
                   .order_by("user__first_name", "user__username"))
 
-    members = [{"id": m.user_id, "name": (m.user.get_full_name() or m.user.username)} for m in members_qs]
+    members = [{"id": m.user_id, "name": (m.user.get_full_name() or m.user.username), "user": m.user} for m in members_qs]
+
+    # Build per-member assigned chores list for display (bottom of page)
+    members_assigned = []
+    for m in members:
+        member_chores = [c for c in chores_qs if c.assigned_to_id == m["id"] and c.status != ChoreStatus.DONE]
+        members_assigned.append({
+            "id": m["id"],
+            "name": m["name"],
+            "chores": member_chores,
+            "total_difficulty": sum(c.difficulty for c in member_chores),
+        })
 
     return render(request, "lodgr/chores.html", {
         "household": household,
         "chores": chores_qs,
         "members": members,
+        "members_assigned": members_assigned,
         "ChoreStatus": ChoreStatus,
     })
 
@@ -245,14 +263,23 @@ def chore_create(request):
     title = (request.POST.get("title") or "").strip()
     assigned_to_id = request.POST.get("assigned_to") or ""
     due = (request.POST.get("due_date") or "").strip()
+    difficulty_raw = request.POST.get("difficulty", "").strip()
 
     if not title:
         messages.error(request, "Title is required.")
         return redirect("chores")
 
+    # Validate difficulty, default to 1 if invalid
+    try:
+        difficulty = int(difficulty_raw) if difficulty_raw else 1
+        if difficulty < 1 or difficulty > 5:
+            raise ValueError
+    except ValueError:
+        messages.error(request, "Difficulty must be an integer between 1 and 5.")
+        return redirect("chores")
+
     assigned_to = None
     if assigned_to_id and Membership.objects.filter(household=household, user_id=assigned_to_id).exists():
-        from django.contrib.auth import get_user_model
         assigned_to = get_user_model().objects.filter(id=assigned_to_id).first()
 
     due_date = None
@@ -270,10 +297,61 @@ def chore_create(request):
         assigned_to=assigned_to,
         due_date=due_date,
         created_by=request.user,
+        difficulty=difficulty,
     )
     messages.success(request, "Chore created.")
     return redirect("chores")
 
+@login_required
+@transaction.atomic
+def chore_assign(request):
+    """
+    POST-only endpoint: randomly assign all TODO chores (not DONE) among household members
+    attempting to balance total difficulty per person using a greedy balancing algorithm:
+      - shuffle chores, sort by difficulty desc, assign each chore to the member with the current lowest total.
+    """
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("chores")
+
+    # Get members (as actual user objects)
+    members_qs = Membership.objects.select_related("user").filter(household=household)
+    members = [m.user for m in members_qs]
+    if not members:
+        messages.error(request, "No household members to assign chores to.")
+        return redirect("chores")
+
+    # Select chores to assign: all NOT DONE (you can limit to only unassigned if desired)
+    chores_to_assign = list(Chore.objects.select_for_update().filter(household=household, status=ChoreStatus.TODO))
+
+    if not chores_to_assign:
+        messages.info(request, "No TODO chores to assign.")
+        return redirect("chores")
+
+    # Shuffle to add randomness, then sort by difficulty descending for greedy balancing
+    shuffle(chores_to_assign)
+    chores_to_assign.sort(key=lambda c: c.difficulty, reverse=True)
+
+    # track totals & assignments
+    totals = {user.id: 0 for user in members}
+    assignments = {user.id: [] for user in members}
+
+    # If there are existing assignments we will reassign (this function reassigns)
+    # Greedy assignment: give each chore to the member with smallest current total difficulty
+    for chore in chores_to_assign:
+        # find member_id with minimal total
+        min_member_id = min(totals, key=lambda uid: totals[uid])
+        user_obj = next(u for u in members if u.id == min_member_id)
+
+        chore.assigned_to = user_obj
+        # save per-chore so updated_at etc. are set correctly
+        chore.save(update_fields=["assigned_to", "updated_at"])
+
+        totals[min_member_id] += chore.difficulty
+        assignments[min_member_id].append(chore)
+
+    messages.success(request, "Chores assigned randomly and balanced by difficulty.")
+    return redirect("chores")
 
 @login_required
 @transaction.atomic

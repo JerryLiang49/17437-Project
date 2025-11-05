@@ -27,6 +27,17 @@
       </label>
 
       <label class="field">
+        <span>Difficulty</span>
+        <select name="difficulty" required>
+          <option value="1">1 — Easiest</option>
+          <option value="2">2</option>
+          <option value="3" selected>3</option>
+          <option value="4">4</option>
+          <option value="5">5 — Hardest</option>
+        </select>
+      </label>
+
+      <label class="field">
         <span>Due date</span>
         <input type="date" name="due_date">
       </label>
@@ -37,7 +48,13 @@
 
   <!-- List chores -->
   <div class="card">
-    <h2>Chore List</h2>
+    <h2 style="display:flex;justify-content:space-between;align-items:center;">
+      <span>Chore List</span>
+      <form method="post" action="{% url 'chore-assign' %}" style="margin:0;">
+        {% csrf_token %}
+        <button class="btn" type="submit" title="Randomly assign chores">Randomly assign chores</button>
+      </form>
+    </h2>
     {% if chores %}
       <ul class="member-list" style="margin-top:12px;">
         {% for c in chores %}
@@ -79,4 +96,35 @@
     {% endif %}
   </div>
 </section>
+
+<section style="margin-top:18px;">
+  <div class="card">
+    <h3>Assigned chores by member</h3>
+    {% if members_assigned %}
+      <div class="stack" style="gap:8px;">
+        {% for m in members_assigned %}
+          <div style="border:1px solid var(--edge); padding:8px; border-radius:8px;">
+            <strong>{{ m.name }}</strong>
+            <span class="muted" style="margin-left:8px;">(total difficulty: {{ m.total_difficulty }})</span>
+            {% if m.chores %}
+              <ul style="margin-top:8px;">
+                {% for c in m.chores %}
+                  <li>
+                    {{ c.title }} — difficulty: {{ c.difficulty }}
+                    {% if c.due_date %} <span class="muted">• due {{ c.due_date }}</span>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p class="muted" style="margin-top:6px;">No assigned chores.</p>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="muted">No household members.</p>
+    {% endif %}
+  </div>
+</section>
+
 {% endblock %}
