@@ -10,6 +10,12 @@ from django.contrib import messages
 from django.db import transaction
 from django.contrib.auth import get_user_model
 
+from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request as GoogleRequest
+from googleapiclient.discovery import build
+from django.utils.dateparse import parse_datetime
+
+
 from lodgr.models import (
     Household, Membership,
     Chore, ChoreStatus,
@@ -528,6 +534,99 @@ def expense_delete(request, expense_id: int):
 
 # ===== Party (Events & RSVPs) =====
 
+def _google_calendar_fetch(request, *, max_results=10, days_ahead=14):
+    """
+    Return (events, needs_connect, error_msg).
+    - events: list of dicts with 'start', 'end', 'summary', 'location'
+    - needs_connect: True if user must re-consent with calendar scope
+    - error_msg: string if something went wrong
+    """
+    try:
+        sa = request.user.social_auth.get(provider="google-oauth2")
+    except Exception:
+        return [], True, None  # not even logged in with Google
+
+    data = sa.extra_data or {}
+    access_token = data.get("access_token")
+    refresh_token = data.get("refresh_token")  # may be missing until user consents with offline access
+    token_uri = "https://oauth2.googleapis.com/token"
+    client_id = sa.extra_data.get("client_id") or None
+    client_secret = sa.extra_data.get("client_secret") or None
+
+    # If we never received calendar scope, prompt connect
+    scopes = set(data.get("scope", "").split()) if isinstance(data.get("scope"), str) else set()
+    if "https://www.googleapis.com/auth/calendar.readonly" not in scopes:
+        # Some social-auth setups don’t store scope in extra_data; we still try with credentials below.
+        pass
+
+    if not access_token:
+        return [], True, None
+
+    # Build credentials; allow refresh if we have a refresh_token
+    creds = Credentials(
+        token=access_token,
+        refresh_token=refresh_token,
+        token_uri=token_uri,
+        client_id=client_id,
+        client_secret=client_secret,
+        scopes=[
+            "openid",
+            "email",
+            "profile",
+            "https://www.googleapis.com/auth/calendar.readonly",
+        ],
+    )
+
+    # Refresh if expired and we can
+    try:
+        if creds.expired and creds.refresh_token:
+            creds.refresh(GoogleRequest())
+            # Persist refreshed access token back into social_auth extra_data
+            data.update({
+                "access_token": creds.token,
+                "expires": int(creds.expiry.timestamp()) if creds.expiry else data.get("expires"),
+            })
+            sa.extra_data = data
+            sa.save(update_fields=["extra_data"])
+    except Exception as e:
+        # Likely missing refresh_token (user didn’t re-consent with offline access)
+        return [], True, "Authorization expired. Please connect Google Calendar again."
+
+    try:
+        service = build("calendar", "v3", credentials=creds)
+        now = timezone.now()
+        time_min = now.isoformat()
+        time_max = (now + timezone.timedelta(days=days_ahead)).isoformat()
+
+        resp = service.events().list(
+            calendarId="primary",
+            timeMin=time_min,
+            timeMax=time_max,
+            singleEvents=True,
+            orderBy="startTime",
+            maxResults=max_results,
+        ).execute()
+
+        raw = resp.get("items", [])
+        events = []
+        for it in raw:
+            start = it.get("start", {}).get("dateTime") or it.get("start", {}).get("date")
+            end = it.get("end", {}).get("dateTime") or it.get("end", {}).get("date")
+            summary = it.get("summary", "(no title)")
+            location = it.get("location", "")
+            events.append({
+                "summary": summary,
+                "location": location,
+                "start": start,  # ISO strings (date or datetime)
+                "end": end,
+                "htmlLink": it.get("htmlLink"),
+            })
+        return events, False, None
+    except Exception as e:
+        # Most common: insufficient scopes, revoked, or no permission
+        return [], True, "Google Calendar access not authorized."
+
+
 @login_required
 def party(request):
     mem, household = _require_membership(request)
@@ -538,14 +637,21 @@ def party(request):
                  .filter(household=household)
                  .order_by("starts_at"))
 
-    # Pull RSVPs for current user to show buttons state
+    # Your RSVPs
     my_rsvps = {r.event_id: r.status for r in RSVP.objects.filter(event__household=household, user=request.user)}
+
+    # NEW: Google Calendar
+    gcal_events, needs_connect, gcal_error = _google_calendar_fetch(request, max_results=10, days_ahead=14)
+
     return render(request, "lodgr/party.html", {
         "household": household,
         "events": events_qs,
         "my_rsvps": my_rsvps,
         "RSVPStatus": RSVPStatus,
         "now": timezone.now(),
+        "gcal_events": gcal_events,
+        "gcal_needs_connect": needs_connect,
+        "gcal_error": gcal_error,
     })
 
 

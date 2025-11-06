@@ -83,4 +83,61 @@
     {% endif %}
   </div>
 </section>
+
+<section class="grid-2">
+  <!-- Left: Create event + events list (your existing content) -->
+  <div>
+    <!-- … your existing create-event form and events list … -->
+    {% comment %} Keep your existing Party UI here {% endcomment %}
+  </div>
+
+  <!-- Right: Google Calendar -->
+  <div class="card">
+    <h2>Your Google Calendar</h2>
+    <p class="muted">Next 2 weeks from your primary calendar.</p>
+
+    {% if gcal_needs_connect %}
+      <div class="alert">
+        {{ gcal_error|default:"Connect your Google Calendar to see your upcoming events." }}
+      </div>
+      <a class="btn btn-primary"
+         href="{% url 'social:begin' 'google-oauth2' %}?next={{ request.path|urlencode }}">
+        Connect Google Calendar
+      </a>
+      <p class="muted" style="margin-top:8px;">
+        You may see a consent screen again so we can read your calendar (read-only).
+      </p>
+    {% else %}
+      {% if gcal_events %}
+        <ul class="member-list" style="margin-top:12px;">
+          {% for e in gcal_events %}
+            <li class="member-row">
+              <div class="member-name" style="gap:10px; flex-wrap:wrap;">
+                <strong>{{ e.summary }}</strong>
+                {% if e.start %}
+                  <span class="you-tag">
+                    {{ e.start|date:"M j, Y g:i a" }}
+                  </span>
+                {% endif %}
+                {% if e.location %}
+                  <span class="you-tag">• {{ e.location }}</span>
+                {% endif %}
+              </div>
+              {% if e.htmlLink %}
+                <a class="btn btn-ghost" href="{{ e.htmlLink }}" target="_blank" rel="noopener noreferrer">Open</a>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted" style="margin-top:8px;">No upcoming events on your Google Calendar.</p>
+      {% endif %}
+      <div style="margin-top:10px;">
+        <a class="btn btn-ghost" href="{% url 'social:begin' 'google-oauth2' %}?next={{ request.path|urlencode }}">
+          Refresh permissions
+        </a>
+      </div>
+    {% endif %}
+  </div>
+</section>
 {% endblock %}
