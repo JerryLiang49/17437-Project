@@ -37,6 +37,12 @@ urlpatterns = [
     path('party/create/', views.event_create, name='event-create'),
     path('party/<int:event_id>/cancel/', views.event_cancel, name='event-cancel'),
     path('party/<int:event_id>/rsvp/<str:status>/', views.event_rsvp, name='event-rsvp'),
+
+    # Payments (Stripe)
+    path('expenses/share/<int:share_id>/checkout/', views.expense_share_checkout, name='expense-share-checkout'),
+    path('stripe/webhook/', views.stripe_webhook, name='stripe-webhook'),
+    path('stripe/success/', views.stripe_success, name='stripe-success'),
+    path('stripe/cancel/', views.stripe_cancel, name='stripe-cancel'),
 ]
 
 from django.conf import settings

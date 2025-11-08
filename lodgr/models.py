@@ -230,6 +230,9 @@ class ExpenseShare(TimeStampedModel):
     amount_cents = models.IntegerField()
     status = models.CharField(max_length=10, choices=ShareStatus.choices, default=ShareStatus.UNPAID)
     paid_at = models.DateTimeField(null=True, blank=True)
+    stripe_session_id = models.CharField(max_length=255, blank=True)
+    stripe_payment_intent_id = models.CharField(max_length=255, blank=True)
+    stripe_payment_status = models.CharField(max_length=50, blank=True)
 
     class Meta:
         unique_together = (("expense", "user"),)

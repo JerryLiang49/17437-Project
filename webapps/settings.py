@@ -155,6 +155,11 @@ SOCIAL_AUTH_GOOGLE_OAUTH2_AUTH_EXTRA_ARGUMENTS = {
     "prompt": "consent select_account",
 }
 
+STRIPE_PUBLISHABLE_KEY = CONFIG.get("Stripe", "publishable_key", fallback="")
+STRIPE_SECRET_KEY = CONFIG.get("Stripe", "secret_key", fallback="")
+STRIPE_WEBHOOK_SECRET = CONFIG.get("Stripe", "webhook_secret", fallback="")
+STRIPE_CURRENCY = CONFIG.get("Stripe", "currency", fallback="usd")
+
 
 # Used by the @login_required decorator to redirect to the login action
 

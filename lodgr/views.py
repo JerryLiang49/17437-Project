@@ -15,6 +15,11 @@ from google.auth.transport.requests import Request as GoogleRequest
 from googleapiclient.discovery import build
 from django.utils.dateparse import parse_datetime
 
+import stripe
+from django.conf import settings
+from django.views.decorators.csrf import csrf_exempt
+from django.http import JsonResponse, HttpResponse
+from django.urls import reverse
 
 from lodgr.models import (
     Household, Membership,
@@ -534,7 +539,6 @@ def expense_create(request):
     messages.success(request, "Expense created and split equally.")
     return redirect("expenses")
 
-
 @login_required
 @transaction.atomic
 def expense_share_toggle(request, share_id: int):
@@ -547,20 +551,26 @@ def expense_share_toggle(request, share_id: int):
         id=share_id, expense__household=household
     )
 
-    # Allow the share owner, the expense payer, or household owner to toggle
+    # If already paid, do NOT allow toggling back to unpaid.
+    if share.status == ShareStatus.PAID:
+        messages.error(request, "This share is already paid and cannot be changed.")
+        return redirect("expenses")
+
+    # Only allow setting UNPAID -> PAID manually (external payment),
+    # and only by the share owner, expense payer, or household owner.
     is_owner = (mem.role == "owner") or (household.owner_id == request.user.id)
     if share.user_id != request.user.id and share.expense.paid_by_id != request.user.id and not is_owner:
         messages.error(request, "You cannot change this share’s status.")
         return redirect("expenses")
 
-    if share.status == ShareStatus.PAID:
-        share.status = ShareStatus.UNPAID
-        share.paid_at = None
-    else:
-        share.status = ShareStatus.PAID
-        share.paid_at = timezone.now()
-    share.save(update_fields=["status", "paid_at", "updated_at"])
+    # Set to PAID (one-way)
+    share.status = ShareStatus.PAID
+    share.paid_at = timezone.now()
+    share.stripe_payment_status = share.stripe_payment_status or "manually_marked_paid"
+    share.save(update_fields=["status", "paid_at", "stripe_payment_status", "updated_at"])
+    messages.success(request, "Marked as paid.")
     return redirect("expenses")
+
 
 
 @login_required
@@ -579,6 +589,152 @@ def expense_delete(request, expense_id: int):
     exp.delete()
     messages.success(request, "Expense deleted.")
     return redirect("expenses")
+
+@login_required
+@transaction.atomic
+def expense_share_checkout(request, share_id: int):
+    # Only allow POST
+    if request.method != "POST":
+        return redirect("expenses")
+
+    # Must belong to a household
+    mem, household = _require_membership(request)
+    if not mem:
+        return redirect("home")
+
+    # Load the share safely
+    share = get_object_or_404(
+        ExpenseShare.objects.select_for_update().select_related("expense", "user"),
+        id=share_id, expense__household=household
+    )
+
+    # Permission: the share owner OR household owner can initiate payment
+    is_owner = (mem.role == "owner") or (household.owner_id == request.user.id)
+    if share.user_id != request.user.id and not is_owner:
+        messages.error(request, "You can only pay your own share.")
+        return redirect("expenses")
+
+    # Already paid? nothing to do
+    if share.status == ShareStatus.PAID:
+        messages.info(request, "This share is already paid.")
+        return redirect("expenses")
+
+    # Stripe setup
+    stripe.api_key = settings.STRIPE_SECRET_KEY
+
+    # Build line item (amount in integer cents)
+    line_items = [{
+        "price_data": {
+            "currency": settings.STRIPE_CURRENCY,
+            "product_data": {
+                "name": f"{share.expense.title} — {share.user.get_full_name() or share.user.username}",
+            },
+            "unit_amount": int(share.amount_cents),
+        },
+        "quantity": 1,
+    }]
+
+    # Redirects
+    success_url = request.build_absolute_uri(reverse("stripe-success")) + f"?share_id={share.id}"
+    cancel_url  = request.build_absolute_uri(reverse("stripe-cancel"))  + f"?share_id={share.id}"
+
+    # Create Checkout Session
+    session = stripe.checkout.Session.create(
+        mode="payment",
+        payment_method_types=["card"],
+        line_items=line_items,
+        customer_email=(request.user.email or None),
+        success_url=success_url,
+        cancel_url=cancel_url,
+
+        # Put metadata on BOTH Session and PaymentIntent so webhook can find share_id
+        metadata={
+            "share_id": str(share.id),
+            "expense_id": str(share.expense_id),
+            "user_id": str(share.user_id),
+        },
+        payment_intent_data={
+            "metadata": {
+                "share_id": str(share.id),
+                "expense_id": str(share.expense_id),
+                "user_id": str(share.user_id),
+            }
+        },
+    )
+
+    # Persist Stripe IDs
+    share.stripe_session_id = session.id
+    share.stripe_payment_intent_id = session.payment_intent or ""
+    share.stripe_payment_status = "created"
+    share.save(update_fields=["stripe_session_id", "stripe_payment_intent_id", "stripe_payment_status", "updated_at"])
+
+    # Send user to Stripe
+    return redirect(session.url, permanent=False)
+
+
+@login_required
+def stripe_success(request):
+    messages.success(request, "If your payment succeeded, it’ll show as paid shortly.")
+    return redirect("expenses")
+
+
+@login_required
+def stripe_cancel(request):
+    messages.info(request, "Payment canceled.")
+    return redirect("expenses")
+
+
+@csrf_exempt
+def stripe_webhook(request):
+    """
+    Stripe calls this endpoint on payment events.
+    We verify the signature and mark shares as PAID on success.
+    """
+    payload = request.body
+    sig_header = request.META.get("HTTP_STRIPE_SIGNATURE", "")
+
+    try:
+        event = stripe.Webhook.construct_event(
+            payload=payload,
+            sig_header=sig_header,
+            secret=settings.STRIPE_WEBHOOK_SECRET
+        )
+    except Exception as e:
+        return HttpResponse(status=400)
+
+    # Handle the events we care about
+    if event["type"] in ("checkout.session.completed", "payment_intent.succeeded"):
+        data = event["data"]["object"]
+
+        # Extract identifiers (session has metadata; payment_intent may have it too)
+        meta = data.get("metadata", {}) if isinstance(data, dict) else {}
+        share_id = meta.get("share_id")
+
+        # Fallback: if we only have session id, try to locate share
+        if not share_id and "id" in data and event["type"] == "checkout.session.completed":
+            try:
+                share = ExpenseShare.objects.get(stripe_session_id=data["id"])
+                share_id = str(share.id)
+            except ExpenseShare.DoesNotExist:
+                share_id = None
+
+        if share_id:
+            try:
+                share = ExpenseShare.objects.select_for_update().get(id=int(share_id))
+            except ExpenseShare.DoesNotExist:
+                share = None
+
+            if share and share.status != ShareStatus.PAID:
+                share.status = ShareStatus.PAID
+                share.paid_at = timezone.now()
+                # update latest stripe status if available
+                if "payment_status" in data:
+                    share.stripe_payment_status = data["payment_status"]
+                elif "status" in data:
+                    share.stripe_payment_status = data["status"]
+                share.save(update_fields=["status", "paid_at", "stripe_payment_status", "updated_at"])
+
+    return HttpResponse(status=200)
 
 
 # ===== Party (Events & RSVPs) =====

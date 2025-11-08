@@ -52,6 +52,7 @@
               <span class="role-tag">${{ e.total_dollars }}</span>
               <span class="you-tag">paid by {{ e.paid_by.get_full_name|default:e.paid_by.username }}</span>
               {% if e.note %}<span class="you-tag">• {{ e.note }}</span>{% endif %}
+              <span class="you-tag">• {{ e.created_at|date:"M j, Y" }}</span>
             </div>
 
             <div style="display:flex;gap:8px;">
@@ -81,18 +82,33 @@
                     <td>
                       {% if s.status == 'paid' %}
                         <span class="role-tag">paid</span>
+                        {% if s.paid_at %}<span class="you-tag">on {{ s.paid_at|date:"M j, Y" }}</span>{% endif %}
                       {% else %}
                         <span class="role-tag" style="background:rgba(255,255,255,0.12)">unpaid</span>
                       {% endif %}
                     </td>
                     <td style="text-align:right;">
-                      <form method="post" action="{% url 'expense-share-toggle' s.id %}" style="display:inline;">
-                        {% csrf_token %}
-                        <button class="icon-btn" title="Toggle paid" aria-label="Toggle paid">
-                          {% if s.status == 'paid' %}↺{% else %}✓{% endif %}
-                        </button>
-                      </form>
+                      {% if s.status == 'paid' %}
+                        <span class="role-tag">paid</span>
+                      {% else %}
+                        {% if s.user_id == request.user.id %}
+                          <!-- Pay with Stripe -->
+                          <form method="post" action="{% url 'expense-share-checkout' s.id %}" style="display:inline;">
+                            {% csrf_token %}
+                            <button class="btn btn-primary">Pay with card</button>
+                          </form>
+
+                          <!-- Optional: allow manual mark-as-paid (UNPAID -> PAID only) -->
+                          <form method="post" action="{% url 'expense-share-toggle' s.id %}" style="display:inline; margin-left:6px;">
+                            {% csrf_token %}
+                            <button class="btn btn-ghost" title="Mark as paid">Mark paid</button>
+                          </form>
+                        {% else %}
+                          <span class="you-tag">unpaid</span>
+                        {% endif %}
+                      {% endif %}
                     </td>
+
                   </tr>
                 {% empty %}
                   <tr><td colspan="4" class="muted">No shares</td></tr>
