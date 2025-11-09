@@ -164,3 +164,6 @@ LOGIN_URL = 'login'
 
 # Default URL to redirect to after a user logs in.
 LOGIN_REDIRECT_URL = '/'
+
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'

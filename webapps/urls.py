@@ -38,3 +38,8 @@ urlpatterns = [
     path('party/<int:event_id>/cancel/', views.event_cancel, name='event-cancel'),
     path('party/<int:event_id>/rsvp/<str:status>/', views.event_rsvp, name='event-rsvp'),
 ]
+
+from django.conf import settings
+from django.conf.urls.static import static
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

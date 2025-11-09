@@ -4,11 +4,9 @@
 
 {% block content %}
 <section class="grid-2">
-  <!-- Create chore -->
+  <!-- Left: create + bulk assign -->
   <div class="card">
     <h2>Create a Chore</h2>
-    <p class="muted">Assign to a roommate and optionally set a due date.</p>
-
     <form method="post" action="{% url 'chore-create' %}" class="stack">
       {% csrf_token %}
       <label class="field">
@@ -27,104 +25,146 @@
       </label>
 
       <label class="field">
+        <span>Due date (optional)</span>
+        <input type="date" name="due_date">
+      </label>
+
+      <label class="field">
         <span>Difficulty</span>
         <select name="difficulty" required>
           <option value="1">1 — Easiest</option>
           <option value="2">2</option>
-          <option value="3" selected>3</option>
+          <option value="3" selected>3 — Medium</option>
           <option value="4">4</option>
           <option value="5">5 — Hardest</option>
         </select>
       </label>
 
-      <label class="field">
-        <span>Due date</span>
-        <input type="date" name="due_date">
-      </label>
 
       <button class="btn btn-primary" type="submit">Add chore</button>
     </form>
+
+    <hr style="border:none;height:1px;background:rgba(255,255,255,0.12);margin:16px 0;">
+
+    <form method="post" action="{% url 'chore-assign' %}">
+      {% csrf_token %}
+      <button class="btn btn-ghost" type="submit" title="Random & balanced by difficulty">
+        Assign all TODO chores
+      </button>
+    </form>
   </div>
 
-  <!-- List chores -->
+  <!-- Right: lists -->
   <div class="card">
-    <h2 style="display:flex;justify-content:space-between;align-items:center;">
-      <span>Chore List</span>
-      <form method="post" action="{% url 'chore-assign' %}" style="margin:0;">
-        {% csrf_token %}
-        <button class="btn" type="submit" title="Randomly assign chores">Randomly assign chores</button>
-      </form>
-    </h2>
-    {% if chores %}
-      <ul class="member-list" style="margin-top:12px;">
-        {% for c in chores %}
-          <li class="member-row">
-            <div class="member-name" style="gap:10px; flex-wrap:wrap;">
-              <strong>{{ c.title }}</strong>
-              {% if c.assigned_to %}
-                <span class="role-tag">→ {{ c.assigned_to.get_full_name|default:c.assigned_to.username }}</span>
-              {% else %}
-                <span class="role-tag">Unassigned</span>
-              {% endif %}
-              {% if c.due_date %}
-                <span class="you-tag">due {{ c.due_date }}</span>
-              {% endif %}
-              {% if c.status == ChoreStatus.DONE %}
-                <span class="role-tag">done</span>
-              {% elif c.is_overdue %}
-                <span class="role-tag" style="background:rgba(255,93,115,0.16);border-color:rgba(255,93,115,0.35)">overdue</span>
-              {% endif %}
-            </div>
+    <h2>Household Chores</h2>
 
-            <div style="display:flex;gap:8px;">
-              <form method="post" action="{% url 'chore-toggle' c.id %}">
-                {% csrf_token %}
-                <button class="icon-btn" title="Toggle done" aria-label="Toggle done">
-                  {% if c.status == ChoreStatus.DONE %}↺{% else %}✓{% endif %}
-                </button>
-              </form>
-              <form method="post" action="{% url 'chore-delete' c.id %}">
-                {% csrf_token %}
-                <button class="icon-btn icon-btn--danger" title="Delete" aria-label="Delete">×</button>
-              </form>
-            </div>
-          </li>
+    <!-- TODO list -->
+    <h3 style="margin-top:8px;">To do</h3>
+    {% if chores %}
+      <ul class="member-list" style="margin-top:10px;">
+        {% for c in chores %}
+          {% if c.status == 'todo' %}
+            <li class="member-row member-row--chore">
+              <div class="member-main">
+                <div class="member-name" style="gap:10px; flex-wrap:wrap;">
+                  <strong>{{ c.title }}</strong>
+                  <span class="role-tag">to do</span>
+                  {% if c.difficulty %}<span class="you-tag">difficulty {{ c.difficulty }}</span>{% endif %}
+                  {% if c.due_date %}<span class="you-tag">due {{ c.due_date }}</span>{% endif %}
+                  {% if c.is_overdue %}
+                    <span class="badge badge--danger">overdue</span>
+                  {% endif %}
+                </div>
+                <div class="muted" style="margin-top:6px;">
+                  {% if c.assigned_to %}
+                    assigned to {{ c.assigned_to.get_full_name|default:c.assigned_to.username }}
+                  {% else %}
+                    unassigned
+                  {% endif %}
+                </div>
+              </div>
+
+              <div class="member-actions">
+                {% if c.assigned_to_id == request.user.id %}
+                  <!-- Top: submit button -->
+                  <form method="post"
+                        action="{% url 'chore-toggle' c.id %}"
+                        enctype="multipart/form-data"
+                        class="proof-form">
+                    {% csrf_token %}
+                    <button class="btn btn-primary" type="submit">Mark done with photo</button>
+
+                    <!-- Bottom: file input (pinned by column layout) -->
+                    <input class="file-input" type="file" name="proof_image" accept="image/*" required>
+                  </form>
+                {% else %}
+                  <span class="muted">Only the assignee can complete.</span>
+                {% endif %}
+              </div>
+            </li>
+          {% endif %}
         {% endfor %}
       </ul>
     {% else %}
-      <p class="muted" style="margin-top:8px;">No chores yet. Add one on the left.</p>
+      <p class="muted">No chores yet — add one on the left.</p>
     {% endif %}
-  </div>
-</section>
 
-<section style="margin-top:18px;">
-  <div class="card">
-    <h3>Assigned chores by member</h3>
-    {% if members_assigned %}
-      <div class="stack" style="gap:8px;">
-        {% for m in members_assigned %}
-          <div style="border:1px solid var(--edge); padding:8px; border-radius:8px;">
+    <!-- DONE list -->
+    <h3 style="margin-top:18px;">Completed</h3>
+    <ul class="member-list" style="margin-top:10px;">
+      {% for c in chores %}
+        {% if c.status == 'done' %}
+          <li class="member-row member-row--chore">
+            <div class="member-main">
+              <div class="member-name" style="gap:10px; flex-wrap:wrap;">
+                <strong>{{ c.title }}</strong>
+                {% if c.completed_at %}
+                  <span class="you-tag">completed {{ c.completed_at|date:"M j, Y g:i a" }}</span>
+                {% endif %}
+                {% if c.completed_by %}
+                  <span class="role-tag">by {{ c.completed_by.get_full_name|default:c.completed_by.username }}</span>
+                {% endif %}
+                {% if c.difficulty %}
+                  <span class="you-tag">difficulty {{ c.difficulty }}</span>
+                {% endif %}
+              </div>
+            </div>
+
+            <div class="member-actions">
+              {% if c.proof_image %}
+                <a href="{{ c.proof_image.url }}" target="_blank" rel="noopener" title="View proof">
+                  <img src="{{ c.proof_image.url }}" alt="Proof"
+                      style="width:56px;height:56px;object-fit:cover;border-radius:6px;border:1px solid var(--border);">
+                </a>
+              {% endif %}
+
+              <!-- Anyone in the household may delete a DONE chore -->
+              <form method="post" action="{% url 'chore-delete' c.id %}" style="margin-top:8px;">
+                {% csrf_token %}
+                <button class="btn danger" type="submit">Delete</button>
+              </form>
+            </div>
+
+          </li>
+        {% endif %}
+      {% empty %}
+        <p class="muted">No completed chores yet.</p>
+      {% endfor %}
+    </ul>
+
+    <!-- Per-member summary -->
+    <h3 style="margin-top:18px;">Per-member workload</h3>
+    <ul class="member-list" style="margin-top:10px;">
+      {% for m in members_assigned %}
+        <li class="member-row">
+          <div class="member-name">
             <strong>{{ m.name }}</strong>
-            <span class="muted" style="margin-left:8px;">(total difficulty: {{ m.total_difficulty }})</span>
-            {% if m.chores %}
-              <ul style="margin-top:8px;">
-                {% for c in m.chores %}
-                  <li>
-                    {{ c.title }} — difficulty: {{ c.difficulty }}
-                    {% if c.due_date %} <span class="muted">• due {{ c.due_date }}</span>{% endif %}
-                  </li>
-                {% endfor %}
-              </ul>
-            {% else %}
-              <p class="muted" style="margin-top:6px;">No assigned chores.</p>
-            {% endif %}
+            <span class="you-tag">{{ m.chores|length }} pending</span>
+            <span class="you-tag">total difficulty {{ m.total_difficulty }}</span>
           </div>
-        {% endfor %}
-      </div>
-    {% else %}
-      <p class="muted">No household members.</p>
-    {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
   </div>
 </section>
-
 {% endblock %}

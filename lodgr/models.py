@@ -168,6 +168,10 @@ class Chore(TimeStampedModel):
     status = models.CharField(max_length=12, choices=ChoreStatus.choices, default=ChoreStatus.TODO)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="created_chores")
 
+    proof_image = models.ImageField(upload_to="chore_proofs/", null=True, blank=True)
+    completed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="completed_chores")
+    completed_at = models.DateTimeField(null=True, blank=True)
+
     # NEW: difficulty 1–5, 1 easiest, 5 hardest
     difficulty = models.IntegerField(
         default=1,

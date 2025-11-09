@@ -61,12 +61,21 @@ def home(request):
 
     is_owner = False
     members = []
+    member_count = 0
+
     if household:
         is_owner = (mem.role == "owner") or (household.owner_id == request.user.id)
-        qs = (Membership.objects
-              .select_related("user")
-              .filter(household=household)
-              .order_by("user__first_name", "user__username"))
+
+        # one COUNT() query
+        member_count = Membership.objects.filter(household=household).count()
+
+        # list members for display
+        qs = (
+            Membership.objects
+            .select_related("user")
+            .filter(household=household)
+            .order_by("user__first_name", "user__username")
+        )
         for m in qs:
             members.append({
                 "user_id": m.user_id,
@@ -79,7 +88,7 @@ def home(request):
         "household": household,
         "is_owner": is_owner,
         "members": members,
-        "member_count": len(members),
+        "member_count": member_count,
     })
 
 
@@ -358,19 +367,56 @@ def chore_assign(request):
 
     messages.success(request, "Chores assigned randomly and balanced by difficulty.")
     return redirect("chores")
+from django.core.files.uploadedfile import InMemoryUploadedFile, TemporaryUploadedFile
 
 @login_required
 @transaction.atomic
 def chore_toggle_done(request, chore_id: int):
+    """
+    New policy:
+      - Only the assignee can mark a TODO chore as DONE.
+      - Marking DONE requires a proof_image upload (multipart/form-data).
+      - Once DONE, users cannot revert to TODO (owner could add an admin flow later).
+    """
     mem, household = _require_membership(request)
     if not mem or request.method != "POST":
         return redirect("chores")
 
-    chore = get_object_or_404(Chore.objects.select_for_update(), id=chore_id, household=household)
-    chore.status = ChoreStatus.DONE if chore.status != ChoreStatus.DONE else ChoreStatus.TODO
-    chore.save(update_fields=["status", "updated_at"])
-    return redirect("chores")
+    chore = get_object_or_404(
+        Chore.objects.select_for_update(),
+        id=chore_id, household=household
+    )
 
+    # If already DONE, disallow toggling back via this endpoint
+    if chore.status == ChoreStatus.DONE:
+        messages.info(request, "This chore is already marked as done.")
+        return redirect("chores")
+
+    # Must be assigned and the current user must be the assignee
+    if not chore.assigned_to_id or chore.assigned_to_id != request.user.id:
+        messages.error(request, "Only the assigned user can complete this chore.")
+        return redirect("chores")
+
+    # Require a proof photo
+    proof = request.FILES.get("proof_image")
+    if not proof:
+        messages.error(request, "Please attach a photo as proof to complete this chore.")
+        return redirect("chores")
+
+    # (Optional) basic content-type check
+    if getattr(proof, "content_type", "").split("/")[0] != "image":
+        messages.error(request, "The uploaded file must be an image.")
+        return redirect("chores")
+
+    # Save proof & mark done
+    chore.proof_image = proof
+    chore.status = ChoreStatus.DONE
+    chore.completed_by = request.user
+    chore.completed_at = timezone.now()
+    chore.save(update_fields=["proof_image", "status", "completed_by", "completed_at", "updated_at"])
+
+    messages.success(request, "Chore completed with proof. Nice work!")
+    return redirect("chores")
 
 @login_required
 @transaction.atomic
@@ -379,16 +425,19 @@ def chore_delete(request, chore_id: int):
     if not mem or request.method != "POST":
         return redirect("chores")
 
-    chore = get_object_or_404(Chore.objects.select_for_update(), id=chore_id, household=household)
-    is_owner = (mem.role == "owner") or (household.owner_id == request.user.id)
-    if chore.created_by_id != request.user.id and not is_owner:
-        messages.error(request, "Only the creator or household owner can delete this chore.")
+    chore = get_object_or_404(
+        Chore.objects.select_for_update(),
+        id=chore_id, household=household
+    )
+
+    # New rule: only deletable when DONE, and anyone in the household may do it
+    if chore.status != ChoreStatus.DONE:
+        messages.error(request, "You can only delete chores that are already completed.")
         return redirect("chores")
 
     chore.delete()
-    messages.success(request, "Chore deleted.")
+    messages.success(request, "Completed chore deleted.")
     return redirect("chores")
-
 
 # ===== Expenses =====
 # lodgr/views.py (only the expenses() view)
