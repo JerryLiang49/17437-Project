@@ -238,3 +238,91 @@ select {
 select:focus { outline: none; border-color: rgba(255,255,255,0.18); }
 
 .btn.active { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.18); }
+
+/* --- FINAL OVERRIDES FOR CHORE ROW ALIGNMENT --- */
+.member-row.member-row--chore{
+  display: grid !important;                 /* two columns */
+  grid-template-columns: 1fr auto !important;
+  align-items: flex-start !important;       /* TOP, not middle */
+  gap: 16px !important;
+}
+
+.member-row.member-row--chore .member-main{
+  align-self: start !important;
+}
+
+.member-row.member-row--chore .member-actions{
+  justify-self: end !important;             /* stick to far right */
+  text-align: right;
+  display: grid;
+  gap: 12px;
+}
+
+.member-row.member-row--chore .proof-form{
+  display: grid;
+  justify-items: end;
+  gap: 12px;
+}
+
+.member-row.member-row--chore .file-input{
+  max-width: 280px;
+}
+
+/* Mobile */
+@media (max-width: 720px){
+  .member-row.member-row--chore{
+    grid-template-columns: 1fr !important;
+  }
+  .member-row.member-row--chore .member-actions{
+    justify-self: stretch !important;
+    text-align: left;
+  }
+  .member-row.member-row--chore .proof-form{
+    justify-items: stretch;
+  }
+}
+
+/* Force the actions column to right-align its contents */
+.member-row.member-row--chore .member-actions{
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-end !important;   /* <-- right edge */
+  justify-content: flex-start !important;
+  gap: 12px !important;
+}
+
+/* Force the proof form to right-align its children */
+.member-row.member-row--chore .proof-form{
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-end !important;   /* <-- right edge */
+  justify-content: flex-start !important;
+  width: auto !important;
+  text-align: right !important;
+}
+
+/* Pin the file input itself to the right */
+.member-row.member-row--chore .proof-form .file-input,
+.member-row.member-row--chore .proof-form input[type="file"]{
+  display: inline-block !important;
+  margin-left: auto !important;       /* <-- push to right */
+  max-width: 280px !important;
+}
+
+/* Overdue pill — brighter + subtle glow */
+.badge{
+  display:inline-block;
+  padding:4px 10px;
+  border-radius:999px;
+  font-weight:600;
+  letter-spacing:.2px;
+  border:1px solid rgba(255,255,255,.14);
+}
+
+.badge--danger{
+  color:#ffe7eb;
+  background:rgba(255, 93, 115, .18);
+  border-color:rgba(255, 93, 115, .55);
+  box-shadow:0 0 0 1px rgba(255, 93, 115, .25) inset,
+             0 0 12px rgba(255, 93, 115, .15);
+}
