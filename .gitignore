@@ -16,3 +16,15 @@ __pycache__/
 # Virtual env
 venv/
 .env
+
+# Python/Django
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.sqlite3
+/media/
+
+# venv
+venv/
+.env
