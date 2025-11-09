@@ -4,3 +4,15 @@ __pycache__/
 *.pyc
 *.sqlite3
 /media/
+
+# Django/Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.sqlite3
+/media/
+
+# Virtual env
+venv/
+.env
