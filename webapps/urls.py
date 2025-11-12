@@ -37,6 +37,7 @@ urlpatterns = [
     path('party/create/', views.event_create, name='event-create'),
     path('party/<int:event_id>/cancel/', views.event_cancel, name='event-cancel'),
     path('party/<int:event_id>/rsvp/<str:status>/', views.event_rsvp, name='event-rsvp'),
+    path('party/calendar/create/', views.create_household_calendar, name='create-household-calendar'),
 
     # Payments (Stripe)
     path('expenses/share/<int:share_id>/checkout/', views.expense_share_checkout, name='expense-share-checkout'),

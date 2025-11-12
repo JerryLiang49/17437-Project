@@ -146,7 +146,7 @@ SOCIAL_AUTH_GOOGLE_OAUTH2_SCOPE = [
     "openid",
     "email",
     "profile",
-    "https://www.googleapis.com/auth/calendar.readonly",
+    "https://www.googleapis.com/auth/calendar",  # Full calendar access for creating/managing calendars
 ]
 
 # Force a consent screen at least once to get a refresh_token

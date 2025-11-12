@@ -42,6 +42,244 @@ def _require_membership(request):
     return mem, mem.household
 
 
+def _get_google_credentials(user):
+    """
+    Get Google credentials for the user.
+    Returns (credentials, needs_connect, error_msg)
+    """
+    try:
+        sa = user.social_auth.get(provider="google-oauth2")
+    except Exception:
+        return None, True, "Please connect your Google account first."
+
+    data = sa.extra_data or {}
+    access_token = data.get("access_token")
+    refresh_token = data.get("refresh_token")
+    
+    if not access_token:
+        return None, True, "No Google access token found."
+
+    # Build credentials
+    creds = Credentials(
+        token=access_token,
+        refresh_token=refresh_token,
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=data.get("client_id"),
+        client_secret=data.get("client_secret"),
+        scopes=[
+            "openid",
+            "email", 
+            "profile",
+            "https://www.googleapis.com/auth/calendar",  # Full calendar access
+        ],
+    )
+
+    # Refresh if needed
+    try:
+        if creds.expired and creds.refresh_token:
+            creds.refresh(GoogleRequest())
+            # Save refreshed token
+            data.update({
+                "access_token": creds.token,
+                "expires": int(creds.expiry.timestamp()) if creds.expiry else data.get("expires"),
+            })
+            sa.extra_data = data
+            sa.save()
+    except Exception as e:
+        return None, True, f"Failed to refresh Google token: {str(e)}"
+
+    return creds, False, None
+
+
+def _create_household_calendar(user, household_name):
+    """
+    Create a new Google Calendar for the household.
+    Returns (calendar_id, embed_url, error_msg)
+    """
+    creds, needs_connect, error = _get_google_credentials(user)
+    if needs_connect or error:
+        return None, None, error or "Need to connect Google account"
+
+    try:
+        service = build("calendar", "v3", credentials=creds)
+        
+        # Create the calendar
+        calendar = {
+            'summary': f'{household_name} - Lodgr Household',
+            'description': f'Shared calendar for {household_name} household members',
+            'timeZone': 'America/New_York'  # Default timezone, could be configurable
+        }
+        
+        created_calendar = service.calendars().insert(body=calendar).execute()
+        calendar_id = created_calendar['id']
+        
+        # Make it public so household members can view it
+        rule = {
+            'scope': {
+                'type': 'default'
+            },
+            'role': 'reader'
+        }
+        service.acl().insert(calendarId=calendar_id, body=rule).execute()
+        
+        # Generate embed URL
+        embed_url = f"https://calendar.google.com/calendar/embed?src={calendar_id}&ctz=America%2FNew_York"
+        
+        return calendar_id, embed_url, None
+        
+    except Exception as e:
+        return None, None, f"Failed to create calendar: {str(e)}"
+
+
+def _add_event_to_google_calendar(user, household, event):
+    """
+    Add a Lodgr event to the household's Google Calendar.
+    Returns (success, error_msg)
+    """
+    if not household.gcal_id:
+        return False, "No Google Calendar configured for this household"
+    
+    creds, needs_connect, error = _get_google_credentials(user)
+    if needs_connect or error:
+        return False, error or "Need to connect Google account"
+
+    try:
+        service = build("calendar", "v3", credentials=creds)
+        
+        # Create the event
+        start_time = event.starts_at.isoformat()
+        end_time = event.ends_at.isoformat() if event.ends_at else (event.starts_at + timezone.timedelta(hours=1)).isoformat()
+        
+        google_event = {
+            'summary': event.title,
+            'description': f"{event.description}\n\nCreated via Lodgr by {event.created_by.get_full_name() or event.created_by.username}",
+            'start': {
+                'dateTime': start_time,
+                'timeZone': 'America/New_York',
+            },
+            'end': {
+                'dateTime': end_time,
+                'timeZone': 'America/New_York',
+            },
+        }
+        
+        created_event = service.events().insert(calendarId=household.gcal_id, body=google_event).execute()
+        return True, None
+        
+    except Exception as e:
+        return False, f"Failed to add event to calendar: {str(e)}"
+
+
+def _add_calendar_sharing(user, household, member_email):
+    """
+    Add calendar sharing permissions for a household member.
+    Returns (success, error_msg)
+    """
+    if not household.gcal_id:
+        return False, "No Google Calendar configured for this household"
+    
+    if not member_email:
+        return False, "No email address provided for member"
+    
+    creds, needs_connect, error = _get_google_credentials(user)
+    if needs_connect or error:
+        return False, error or "Need to connect Google account"
+
+    try:
+        service = build("calendar", "v3", credentials=creds)
+        
+        # Check if user is already shared with this calendar
+        try:
+            acl_list = service.acl().list(calendarId=household.gcal_id).execute()
+            for rule in acl_list.get('items', []):
+                if (rule.get('scope', {}).get('type') == 'user' and 
+                    rule.get('scope', {}).get('value') == member_email):
+                    return True, None  # Already shared
+        except Exception:
+            pass  # Continue with sharing attempt
+        
+        # Add sharing rule for the member
+        rule = {
+            'scope': {
+                'type': 'user',
+                'value': member_email
+            },
+            'role': 'writer'  # Members can read and write to the calendar
+        }
+        
+        service.acl().insert(calendarId=household.gcal_id, body=rule).execute()
+        return True, None
+        
+    except Exception as e:
+        # If the user is already shared with, that's okay
+        if any(phrase in str(e).lower() for phrase in ["already exists", "duplicate", "already shared"]):
+            return True, None
+        return False, f"Failed to share calendar: {str(e)}"
+
+
+def _remove_calendar_sharing(user, household, member_email):
+    """
+    Remove calendar sharing permissions for a household member.
+    Returns (success, error_msg)
+    """
+    if not household.gcal_id:
+        return True, None  # No calendar to remove sharing from
+    
+    creds, needs_connect, error = _get_google_credentials(user)
+    if needs_connect or error:
+        return False, error or "Need to connect Google account"
+
+    try:
+        service = build("calendar", "v3", credentials=creds)
+        
+        # Get all ACL rules to find the one for this user
+        acl_list = service.acl().list(calendarId=household.gcal_id).execute()
+        
+        for rule in acl_list.get('items', []):
+            if (rule.get('scope', {}).get('type') == 'user' and 
+                rule.get('scope', {}).get('value') == member_email):
+                # Delete this ACL rule
+                service.acl().delete(
+                    calendarId=household.gcal_id, 
+                    ruleId=rule['id']
+                ).execute()
+                return True, None
+        
+        # User wasn't found in ACL, which is fine
+        return True, None
+        
+    except Exception as e:
+        # If the rule doesn't exist, that's okay
+        if "not found" in str(e).lower() or "404" in str(e):
+            return True, None
+        return False, f"Failed to remove calendar sharing: {str(e)}"
+
+
+def _share_calendar_with_all_members(user, household):
+    """
+    Share the household calendar with all current members.
+    Returns (success, error_msg)
+    """
+    if not household.gcal_id:
+        return False, "No Google Calendar configured for this household"
+    
+    # Get all household members except the owner
+    members = Membership.objects.filter(household=household).exclude(user=user)
+    
+    errors = []
+    for membership in members:
+        member_email = membership.user.email
+        if member_email:
+            success, error = _add_calendar_sharing(user, household, member_email)
+            if not success and error:
+                errors.append(f"{member_email}: {error}")
+    
+    if errors:
+        return False, "Some members couldn't be added: " + "; ".join(errors)
+    
+    return True, None
+
+
 # ===== Auth pages =====
 
 def login(request):
@@ -123,9 +361,23 @@ def createHousehold(request):
 
     h = Household(name=name, owner=request.user, join_code=code)
     h.set_password(password)
-    h.save()
-    Membership.objects.create(user=request.user, household=h, role="owner")
-    messages.success(request, f'Household "{h.name}" created. Share code: {h.join_code}')
+    
+    # Try to create Google Calendar for the household
+    calendar_id, embed_url, cal_error = _create_household_calendar(request.user, name)
+    if calendar_id and embed_url:
+        h.gcal_id = calendar_id
+        h.gcal_embed_src = embed_url
+        h.save()
+        Membership.objects.create(user=request.user, household=h, role="owner")
+        
+        # Note: No need to share with members yet since owner is the only member at creation
+        messages.success(request, f'Household "{h.name}" created with shared calendar! Share code: {h.join_code}')
+    else:
+        # Save without calendar if there's an issue
+        h.save()
+        Membership.objects.create(user=request.user, household=h, role="owner")
+        messages.warning(request, f'Household "{h.name}" created but calendar creation failed: {cal_error or "Unknown error"}. You can set up a calendar later.')
+    
     return redirect("home")
 
 
@@ -156,7 +408,19 @@ def join_household(request):
         return redirect("home")
 
     Membership.objects.create(user=request.user, household=h, role="member")
-    messages.success(request, f'Joined household "{h.name}".')
+    
+    # Add calendar sharing for the new member
+    if h.gcal_id and request.user.email:
+        # Try to get the household owner's credentials to manage calendar sharing
+        owner = h.owner
+        success, error = _add_calendar_sharing(owner, h, request.user.email)
+        if not success and error:
+            messages.warning(request, f'Joined household but calendar sharing failed: {error}')
+        else:
+            messages.success(request, f'Joined household "{h.name}" and added to shared calendar.')
+    else:
+        messages.success(request, f'Joined household "{h.name}".')
+    
     return redirect("home")
 
 
@@ -183,6 +447,14 @@ def leave_household(request):
         messages.error(request, "You are the owner. Transfer ownership or remove other members first.")
         return redirect("home")
 
+    # Remove calendar sharing before deleting membership
+    if h.gcal_id and request.user.email and not is_owner:
+        # Get household owner to manage calendar permissions
+        owner = h.owner
+        success, error = _remove_calendar_sharing(owner, h, request.user.email)
+        if not success and error:
+            messages.warning(request, f'Left household but calendar sharing removal failed: {error}')
+    
     mem.delete()
     if is_owner and member_count == 1:
         h.delete()
@@ -226,6 +498,12 @@ def remove_member(request, user_id: int):
         messages.error(request, "You cannot remove the household owner.")
         return redirect("home")
 
+    # Remove calendar sharing before deleting membership
+    if h.gcal_id and target.user.email:
+        success, error = _remove_calendar_sharing(request.user, h, target.user.email)
+        if not success and error:
+            messages.warning(request, f'Member removed but calendar sharing removal failed: {error}')
+    
     target.delete()
     messages.success(request, "Member removed from the household.")
     return redirect("home")
@@ -760,7 +1038,7 @@ def _google_calendar_fetch(request, *, max_results=10, days_ahead=14):
 
     # If we never received calendar scope, prompt connect
     scopes = set(data.get("scope", "").split()) if isinstance(data.get("scope"), str) else set()
-    if "https://www.googleapis.com/auth/calendar.readonly" not in scopes:
+    if "https://www.googleapis.com/auth/calendar" not in scopes and "https://www.googleapis.com/auth/calendar.readonly" not in scopes:
         # Some social-auth setups don’t store scope in extra_data; we still try with credentials below.
         pass
 
@@ -778,7 +1056,7 @@ def _google_calendar_fetch(request, *, max_results=10, days_ahead=14):
             "openid",
             "email",
             "profile",
-            "https://www.googleapis.com/auth/calendar.readonly",
+            "https://www.googleapis.com/auth/calendar",  # Full calendar access
         ],
     )
 
@@ -899,7 +1177,17 @@ def event_create(request):
     )
     # Default RSVP for creator: Going
     RSVP.objects.update_or_create(event=ev, user=request.user, defaults={"status": RSVPStatus.GOING})
-    messages.success(request, "Event created.")
+    
+    # Try to add event to household's Google Calendar
+    if household.gcal_id:
+        success, gcal_error = _add_event_to_google_calendar(request.user, household, ev)
+        if success:
+            messages.success(request, "Event created and added to household calendar!")
+        else:
+            messages.success(request, "Event created, but couldn't add to calendar: " + (gcal_error or "Unknown error"))
+    else:
+        messages.success(request, "Event created.")
+    
     return redirect("party")
 
 
@@ -935,4 +1223,44 @@ def event_cancel(request, event_id: int):
     ev.canceled = True
     ev.save(update_fields=["canceled", "updated_at"])
     messages.success(request, "Event canceled.")
+    return redirect("party")
+
+
+@login_required
+@transaction.atomic
+def create_household_calendar(request):
+    """
+    Allow household owners to create a Google Calendar for their existing household
+    """
+    mem, household = _require_membership(request)
+    if not mem or request.method != "POST":
+        return redirect("party")
+    
+    # Only the household owner can create a calendar
+    is_owner = (mem.role == "owner") or (household.owner_id == request.user.id)
+    if not is_owner:
+        messages.error(request, "Only the household owner can create a shared calendar.")
+        return redirect("party")
+    
+    # Check if household already has a calendar
+    if household.gcal_id and household.gcal_embed_src:
+        messages.info(request, "This household already has a shared calendar.")
+        return redirect("party")
+    
+    # Try to create the calendar
+    calendar_id, embed_url, cal_error = _create_household_calendar(request.user, household.name)
+    if calendar_id and embed_url:
+        household.gcal_id = calendar_id
+        household.gcal_embed_src = embed_url
+        household.save(update_fields=["gcal_id", "gcal_embed_src"])
+        
+        # Share calendar with all existing household members
+        success, share_error = _share_calendar_with_all_members(request.user, household)
+        if success:
+            messages.success(request, "Shared calendar created successfully and shared with all members!")
+        else:
+            messages.warning(request, f"Calendar created but sharing failed: {share_error}")
+    else:
+        messages.error(request, f"Failed to create calendar: {cal_error or 'Unknown error'}")
+    
     return redirect("party")

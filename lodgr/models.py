@@ -41,6 +41,10 @@ class Household(TimeStampedModel):
     owner = models.ForeignKey(User, on_delete=models.PROTECT, related_name="owned_households")
     join_code = models.CharField(max_length=12, unique=True, db_index=True)
     password_hash = models.CharField(max_length=128)
+    
+    # Google Calendar integration
+    gcal_id = models.CharField(max_length=255, blank=True, null=True, help_text="Google Calendar ID for this household")
+    gcal_embed_src = models.URLField(blank=True, null=True, help_text="Google Calendar embed URL")
 
     class Meta:
         indexes = [
