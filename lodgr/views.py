@@ -122,8 +122,8 @@ def _create_household_calendar(user, household_name):
         }
         service.acl().insert(calendarId=calendar_id, body=rule).execute()
         
-        # Generate embed URL
-        embed_url = f"https://calendar.google.com/calendar/embed?src={calendar_id}&ctz=America%2FNew_York"
+        # Generate embed URL with better interaction settings
+        embed_url = f"https://calendar.google.com/calendar/embed?src={calendar_id}&ctz=America%2FNew_York&mode=MONTH&showTitle=1&showNav=1&showDate=1&showPrint=0&showTabs=0&showCalendars=0&showTz=0&wkst=1&bgcolor=%23ffffff"
         
         return calendar_id, embed_url, None
         
@@ -628,7 +628,7 @@ def chore_assign(request):
 
     # Shuffle to add randomness, then sort by difficulty descending for greedy balancing
     shuffle(chores_to_assign)
-    chores_to_assign.sort(key=lambda c: c.difficulty, reverse=True)
+    # chores_to_assign.sort(key=lambda c: c.difficulty, reverse=True)
 
     # track totals & assignments
     totals = {user.id: 0 for user in members}

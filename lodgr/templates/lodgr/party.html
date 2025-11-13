@@ -1,104 +1,48 @@
 {% extends "lodgr/base.html" %}
 
-{% block title %}Party — Lodgr{% endblock %}
+{% block title %}Calendar — Lodgr{% endblock %}
 
 {% block content %}
-<section class="grid-2">
-  <!-- Create event -->
-  <div class="card">
-    <h2>Plan an Event</h2>
-    <p class="muted">Reserve the home, track RSVPs.</p>
-
-    <form method="post" action="{% url 'event-create' %}" class="stack">
-      {% csrf_token %}
-      <label class="field">
-        <span>Title</span>
-        <input type="text" name="title" placeholder="Game night" required>
-      </label>
-
-      <label class="field">
-        <span>Starts</span>
-        <input type="datetime-local" name="starts_at" required>
-      </label>
-
-      <label class="field">
-        <span>Ends (optional)</span>
-        <input type="datetime-local" name="ends_at">
-      </label>
-
-      <label class="field">
-        <span>Description</span>
-        <input type="text" name="description" placeholder="Snacks at 7, games at 8">
-      </label>
-
-      <button class="btn btn-primary" type="submit">Create event</button>
-    </form>
-  </div>
-
-  <!-- List events -->
-  <div class="card">
-    <h2>Upcoming Events</h2>
-    {% if events %}
-      <ul class="member-list" style="margin-top:12px;">
-        {% for ev in events %}
-          <li class="member-row">
-            <div class="member-name" style="gap:10px; flex-wrap:wrap;">
-              <strong>{{ ev.title }}</strong>
-              {% if ev.canceled %}
-                <span class="role-tag" style="background:rgba(255,93,115,0.16);border-color:rgba(255,93,115,0.35)">canceled</span>
-              {% endif %}
-              <span class="you-tag">
-                {{ ev.starts_at|date:"M j, Y g:i a" }}
-                {% if ev.ends_at %}– {{ ev.ends_at|date:"g:i a" }}{% endif %}
-              </span>
-              {% if ev.description %}<span class="you-tag">• {{ ev.description }}</span>{% endif %}
-            </div>
-
-            <div style="display:flex;gap:8px;">
-              <!-- RSVP buttons -->
-              <form method="post" action="{% url 'event-rsvp' ev.id 'going' %}">
-                {% csrf_token %}
-                <button class="btn btn-ghost{% if my_rsvps.ev.id == 'going' %} active{% endif %}" aria-label="Going">Going</button>
-              </form>
-              <form method="post" action="{% url 'event-rsvp' ev.id 'maybe' %}">
-                {% csrf_token %}
-                <button class="btn btn-ghost{% if my_rsvps.ev.id == 'maybe' %} active{% endif %}" aria-label="Maybe">Maybe</button>
-              </form>
-              <form method="post" action="{% url 'event-rsvp' ev.id 'declined' %}">
-                {% csrf_token %}
-                <button class="btn btn-ghost{% if my_rsvps.ev.id == 'declined' %} active{% endif %}" aria-label="Not going">Not going</button>
-              </form>
-
-              <!-- Cancel (creator or owner) -->
-              <form method="post" action="{% url 'event-cancel' ev.id %}">
-                {% csrf_token %}
-                <button class="icon-btn icon-btn--danger" title="Cancel event" aria-label="Cancel">×</button>
-              </form>
-            </div>
-          </li>
-        {% endfor %}
-      </ul>
-    {% else %}
-      <p class="muted" style="margin-top:8px;">No events yet. Create one on the left.</p>
-    {% endif %}
-  </div>
-</section>
-
 <!-- Embedded Calendar Section -->
-<section style="margin-top: 40px;">
+<section>
   <div class="card" style="text-align: center;">
     <h2>Household Calendar</h2>
     <p class="muted">Shared calendar for {{ household.name }}</p>
     
     {% if household.gcal_embed_src %}
+      <!-- Calendar Controls -->
+      <div style="margin-bottom: 16px; display: flex; gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap;">
+        <a href="https://calendar.google.com/calendar/u/0/r?cid={{ household.gcal_id }}" 
+           target="_blank" 
+           class="btn btn-primary">
+          📅 Open Full Calendar
+        </a>
+        <a href="https://calendar.google.com/calendar/render?action=TEMPLATE" 
+           target="_blank" 
+           class="btn btn-secondary">
+          ➕ Add New Event
+        </a>
+      </div>
+      
       <div class="calendar-container">
         <iframe 
           src="{{ household.gcal_embed_src }}" 
-          width="1000" 
+          width="100%" 
           height="700" 
           frameborder="0" 
-          scrolling="no">
+          scrolling="no"
+          style="border: 1px solid var(--border); border-radius: 8px; background-color: white;">
         </iframe>
+      </div>
+      
+      <div style="margin-top: 16px; padding: 16px; background-color: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;">
+        <h4 style="margin: 0 0 8px 0; color: var(--text);">Calendar Instructions:</h4>
+        <ul style="margin: 0; padding-left: 20px; color: var(--muted);">
+          <li><strong>To Add Events:</strong> Click "Open Full Calendar" above, then click any date/time to create new events</li>
+          <li><strong>To Edit Events:</strong> Open the full calendar and click on any existing event to modify it</li>
+          <li><strong>Quick Add:</strong> Use the "Add New Event" button for fast event creation</li>
+          <li><strong>Mobile Users:</strong> The calendar works best when opened in the Google Calendar app</li>
+        </ul>
       </div>
     {% else %}
       <div class="alert">

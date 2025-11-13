@@ -25,6 +25,4 @@ __pycache__/
 *.sqlite3
 /media/
 
-# venv
-venv/
-.env
+config.ini
