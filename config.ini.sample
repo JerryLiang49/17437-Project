@@ -1,0 +1,12 @@
+[GoogleOAuth2]
+client_id = value
+client_secret = value
+
+[Django]
+secret = value
+
+[Stripe]
+publishable_key = value
+secret_key = value
+webhook_secret = value
+currency = usd
