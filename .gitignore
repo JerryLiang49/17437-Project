@@ -26,3 +26,5 @@ __pycache__/
 /media/
 
 config.ini
+# Secrets
+config.ini
