@@ -21,6 +21,13 @@ from django.views.decorators.csrf import csrf_exempt
 from django.http import JsonResponse, HttpResponse
 from django.urls import reverse
 
+import random
+from random import SystemRandom
+from django.contrib import messages
+from django.db import transaction
+from django.shortcuts import redirect
+from django.contrib.auth.decorators import login_required
+
 from lodgr.models import (
     Household, Membership,
     Chore, ChoreStatus,
@@ -606,7 +613,8 @@ def chore_assign(request):
     """
     POST-only endpoint: randomly assign all TODO chores (not DONE) among household members
     attempting to balance total difficulty per person using a greedy balancing algorithm:
-      - shuffle chores, sort by difficulty desc, assign each chore to the member with the current lowest total.
+      - shuffle chores, sort by difficulty desc, assign each chore to one of the members
+        who currently has the lowest total (break ties randomly).
     """
     mem, household = _require_membership(request)
     if not mem or request.method != "POST":
@@ -620,37 +628,49 @@ def chore_assign(request):
         return redirect("chores")
 
     # Select chores to assign: all NOT DONE (you can limit to only unassigned if desired)
-    chores_to_assign = list(Chore.objects.select_for_update().filter(household=household, status=ChoreStatus.TODO))
+    chores_to_assign = list(
+        Chore.objects.select_for_update().filter(household=household, status=ChoreStatus.TODO)
+    )
 
     if not chores_to_assign:
         messages.info(request, "No TODO chores to assign.")
         return redirect("chores")
 
-    # Shuffle to add randomness, then sort by difficulty descending for greedy balancing
-    shuffle(chores_to_assign)
-    # chores_to_assign.sort(key=lambda c: c.difficulty, reverse=True)
+    # Use a secure RNG for randomness
+    rng = SystemRandom()
+
+    # Shuffle chores to add randomness between equal difficulties, then sort by difficulty desc
+    rng.shuffle(chores_to_assign)
+    chores_to_assign.sort(key=lambda c: c.difficulty, reverse=True)
+
+    # Shuffle members so initial tie-breaker isn't deterministic
+    rng.shuffle(members)
 
     # track totals & assignments
     totals = {user.id: 0 for user in members}
     assignments = {user.id: [] for user in members}
 
-    # If there are existing assignments we will reassign (this function reassigns)
-    # Greedy assignment: give each chore to the member with smallest current total difficulty
+    # Greedy assignment: give each chore to one of the members with the smallest current total (random tie-break)
     for chore in chores_to_assign:
-        # find member_id with minimal total
-        min_member_id = min(totals, key=lambda uid: totals[uid])
-        user_obj = next(u for u in members if u.id == min_member_id)
+        # find the minimal total value
+        min_total = min(totals.values())
+        # all user ids who currently have that minimal total
+        candidate_ids = [uid for uid, tot in totals.items() if tot == min_total]
+        # choose randomly among tied minima
+        chosen_member_id = rng.choice(candidate_ids)
+
+        # get the user object
+        user_obj = next(u for u in members if u.id == chosen_member_id)
 
         chore.assigned_to = user_obj
         # save per-chore so updated_at etc. are set correctly
         chore.save(update_fields=["assigned_to", "updated_at"])
 
-        totals[min_member_id] += chore.difficulty
-        assignments[min_member_id].append(chore)
+        totals[chosen_member_id] += chore.difficulty
+        assignments[chosen_member_id].append(chore)
 
     messages.success(request, "Chores assigned randomly and balanced by difficulty.")
     return redirect("chores")
-from django.core.files.uploadedfile import InMemoryUploadedFile, TemporaryUploadedFile
 
 @login_required
 @transaction.atomic
