@@ -26,13 +26,6 @@ CONFIG.read(BASE_DIR / "config.ini")
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = CONFIG.get("Django", "secret")
 
-# If ALB / proxy sets X-Forwarded-Proto
-SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-
-# Force cookies over HTTPS in production
-SESSION_COOKIE_SECURE = True
-CSRF_COOKIE_SECURE = True
-
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = False
 
