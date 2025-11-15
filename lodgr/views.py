@@ -33,9 +33,6 @@ from lodgr.models import (
     Expense,
     ExpenseShare,
     ShareStatus,
-    Event,
-    RSVP,
-    RSVPStatus,
 )
 
 # =============================================================================
@@ -969,35 +966,22 @@ def _google_calendar_fetch(request, *, max_results=10, days_ahead=14):
     except Exception:
         return [], True, "Google Calendar access not authorized."
 
-
 @login_required
 def party(request):
     mem, household = _require_membership(request)
     if not mem:
         return redirect("home")
 
-    events_qs = Event.objects.filter(household=household).order_by("starts_at")
-    my_rsvps = {
-        r.event_id: r.status
-        for r in RSVP.objects.filter(event__household=household, user=request.user)
-    }
-
+    # Show the embedded household calendar (if created) and pull user's upcoming Google events
     gcal_events, needs_connect, gcal_error = _google_calendar_fetch(request, max_results=10, days_ahead=14)
 
-    return render(
-        request,
-        "lodgr/party.html",
-        {
-            "household": household,
-            "events": events_qs,
-            "my_rsvps": my_rsvps,
-            "RSVPStatus": RSVPStatus,
-            "now": timezone.now(),
-            "gcal_events": gcal_events,
-            "gcal_needs_connect": needs_connect,
-            "gcal_error": gcal_error,
-        },
-    )
+    return render(request, "lodgr/party.html", {
+        "household": household,
+        "now": timezone.now(),
+        "gcal_events": gcal_events,
+        "gcal_needs_connect": needs_connect,
+        "gcal_error": gcal_error,
+    })
 
 @login_required
 @transaction.atomic
