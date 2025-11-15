@@ -171,7 +171,6 @@ class ShareStatus(models.TextChoices):
     UNPAID = "unpaid", "Unpaid"
     PAID = "paid", "Paid"
 
-
 class ExpenseShare(TimeStampedModel):
     expense = models.ForeignKey(Expense, on_delete=models.CASCADE, related_name="shares")
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="expense_shares")
