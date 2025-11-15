@@ -6,14 +6,16 @@ charset-normalizer==3.4.4
 cryptography==46.0.3
 defusedxml==0.7.1
 Django==5.2.7
+django-allauth==65.12.1
 google-api-core==2.28.1
 google-api-python-client==2.187.0
 google-auth==2.41.1
 google-auth-httplib2==0.2.1
 google-auth-oauthlib==1.2.3
-googleapis-common-protos==1.71.0
+googleapis-common-protos==1.72.0
 httplib2==0.31.0
 idna==3.11
+jwt==1.4.0
 oauthlib==3.3.1
 pillow==12.0.0
 proto-plus==1.26.1
