@@ -1,0 +1,178 @@
+[
+{
+  "model": "lodgr.household",
+  "pk": 1,
+  "fields": {
+    "created_at": "2025-11-09T18:34:08.053Z",
+    "updated_at": "2025-11-09T18:34:08.053Z",
+    "name": "Jerry",
+    "owner": 1,
+    "join_code": "H2W676",
+    "password_hash": "pbkdf2_sha256$1000000$4wQ8wk2PL8o9C7a1ptUhn0$q9YV2KX4Uve+43jLDV4t3qLd7Vw8ZFjPgq5RVL0Ds2c=",
+    "gcal_id": "c_f02325b3bd6e3dfbd3a7d5b4a29736172dd8c17848e6961c76dcdbce8ed9b7ee@group.calendar.google.com",
+    "gcal_embed_src": "https://calendar.google.com/calendar/embed?src=c_f02325b3bd6e3dfbd3a7d5b4a29736172dd8c17848e6961c76dcdbce8ed9b7ee@group.calendar.google.com&ctz=America%2FNew_York&mode=MONTH&showTitle=1&showNav=1&showDate=1&showPrint=0&showTabs=0&showCalendars=0&showTz=0&wkst=1&bgcolor=%23ffffff"
+  }
+},
+{
+  "model": "lodgr.membership",
+  "pk": 1,
+  "fields": {
+    "created_at": "2025-11-09T18:34:08.054Z",
+    "updated_at": "2025-11-09T18:34:08.054Z",
+    "user": 1,
+    "household": 1,
+    "role": "owner",
+    "points": 0
+  }
+},
+{
+  "model": "lodgr.membership",
+  "pk": 2,
+  "fields": {
+    "created_at": "2025-11-09T18:35:27.564Z",
+    "updated_at": "2025-11-09T18:35:27.564Z",
+    "user": 2,
+    "household": 1,
+    "role": "member",
+    "points": 0
+  }
+},
+{
+  "model": "lodgr.expense",
+  "pk": 1,
+  "fields": {
+    "created_at": "2025-11-09T18:38:09.655Z",
+    "updated_at": "2025-11-09T18:38:09.655Z",
+    "household": 1,
+    "title": "Test1",
+    "total_cents": 52300,
+    "paid_by": 1,
+    "created_by": 1,
+    "note": ""
+  }
+},
+{
+  "model": "lodgr.expense",
+  "pk": 3,
+  "fields": {
+    "created_at": "2025-11-15T18:55:57.555Z",
+    "updated_at": "2025-11-15T18:55:57.555Z",
+    "household": 1,
+    "title": "STuff",
+    "total_cents": 53100,
+    "paid_by": 1,
+    "created_by": 1,
+    "note": ""
+  }
+},
+{
+  "model": "lodgr.expense",
+  "pk": 4,
+  "fields": {
+    "created_at": "2025-11-15T19:08:58.967Z",
+    "updated_at": "2025-11-15T19:08:58.967Z",
+    "household": 1,
+    "title": "Test",
+    "total_cents": 32300,
+    "paid_by": 2,
+    "created_by": 1,
+    "note": ""
+  }
+},
+{
+  "model": "lodgr.expenseshare",
+  "pk": 1,
+  "fields": {
+    "created_at": "2025-11-09T18:38:09.658Z",
+    "updated_at": "2025-11-09T18:38:09.658Z",
+    "expense": 1,
+    "user": 1,
+    "amount_cents": 26150,
+    "status": "paid",
+    "paid_at": "2025-11-09T18:38:09.658Z",
+    "stripe_session_id": "",
+    "stripe_payment_intent_id": "",
+    "stripe_payment_status": ""
+  }
+},
+{
+  "model": "lodgr.expenseshare",
+  "pk": 2,
+  "fields": {
+    "created_at": "2025-11-09T18:38:09.659Z",
+    "updated_at": "2025-11-09T18:38:27.400Z",
+    "expense": 1,
+    "user": 2,
+    "amount_cents": 26150,
+    "status": "paid",
+    "paid_at": "2025-11-09T18:38:27.400Z",
+    "stripe_session_id": "",
+    "stripe_payment_intent_id": "",
+    "stripe_payment_status": "manually_marked_paid"
+  }
+},
+{
+  "model": "lodgr.expenseshare",
+  "pk": 5,
+  "fields": {
+    "created_at": "2025-11-15T18:55:57.557Z",
+    "updated_at": "2025-11-15T18:55:57.557Z",
+    "expense": 3,
+    "user": 1,
+    "amount_cents": 26550,
+    "status": "paid",
+    "paid_at": "2025-11-15T18:55:57.557Z",
+    "stripe_session_id": "",
+    "stripe_payment_intent_id": "",
+    "stripe_payment_status": ""
+  }
+},
+{
+  "model": "lodgr.expenseshare",
+  "pk": 6,
+  "fields": {
+    "created_at": "2025-11-15T18:55:57.558Z",
+    "updated_at": "2025-11-15T18:55:57.558Z",
+    "expense": 3,
+    "user": 2,
+    "amount_cents": 26550,
+    "status": "unpaid",
+    "paid_at": null,
+    "stripe_session_id": "",
+    "stripe_payment_intent_id": "",
+    "stripe_payment_status": ""
+  }
+},
+{
+  "model": "lodgr.expenseshare",
+  "pk": 7,
+  "fields": {
+    "created_at": "2025-11-15T19:08:58.969Z",
+    "updated_at": "2025-11-15T19:09:18.811Z",
+    "expense": 4,
+    "user": 1,
+    "amount_cents": 16150,
+    "status": "paid",
+    "paid_at": "2025-11-15T19:09:18.811Z",
+    "stripe_session_id": "cs_test_a1aIi878S0uT6sdbmt92bysHLhZo51jI7OfcAUf8IAMBi8e7C5iFu7mAce",
+    "stripe_payment_intent_id": "",
+    "stripe_payment_status": "succeeded"
+  }
+},
+{
+  "model": "lodgr.expenseshare",
+  "pk": 8,
+  "fields": {
+    "created_at": "2025-11-15T19:08:58.969Z",
+    "updated_at": "2025-11-15T19:08:58.969Z",
+    "expense": 4,
+    "user": 2,
+    "amount_cents": 16150,
+    "status": "paid",
+    "paid_at": "2025-11-15T19:08:58.969Z",
+    "stripe_session_id": "",
+    "stripe_payment_intent_id": "",
+    "stripe_payment_status": ""
+  }
+}
+]
