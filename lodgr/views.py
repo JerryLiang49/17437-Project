@@ -15,6 +15,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
+from PIL import Image, UnidentifiedImageError
 
 # --- Google Calendar (party tab) ---
 from google.oauth2.credentials import Credentials
@@ -34,6 +35,14 @@ from lodgr.models import (
     ExpenseShare,
     ShareStatus,
 )
+
+# Centralized safety limits (overridable via Django settings for flexibility)
+MAX_PROOF_IMAGE_BYTES = getattr(settings, "LODGR_MAX_PROOF_IMAGE_BYTES", 5 * 1024 * 1024)  # 5 MB default
+ALLOWED_PROOF_IMAGE_FORMATS = set(
+    getattr(settings, "LODGR_ALLOWED_PROOF_IMAGE_FORMATS", ["JPEG", "JPG", "PNG", "GIF", "WEBP"])
+)
+MAX_EXPENSE_CENTS = getattr(settings, "LODGR_MAX_EXPENSE_CENTS", 100_000_00)  # $100k default cap
+MAX_EXPENSE_NOTE_LENGTH = getattr(settings, "LODGR_MAX_EXPENSE_NOTE_LENGTH", 2000)  # soft text limit for notes
 
 # =============================================================================
 # Helpers
@@ -418,6 +427,11 @@ def createHousehold(request):
         messages.error(request, "Household name and password are required.")
         return redirect("home")
 
+    name_max = Household._meta.get_field("name").max_length
+    if len(name) > name_max:
+        messages.error(request, f"Household name must be {name_max} characters or fewer.")
+        return redirect("home")
+
     # Generate unique human-friendly join code, avoiding ambiguous chars.
     for _ in range(10):
         code = Household.generate_join_code()
@@ -483,6 +497,11 @@ def join_household(request):
     password = (request.POST.get("password") or "").strip()
     if not join_code or not password:
         messages.error(request, "Join code and password are required.")
+        return redirect("home")
+
+    join_code_max = Household._meta.get_field("join_code").max_length
+    if len(join_code) > join_code_max:
+        messages.error(request, "Join code is invalid.")
         return redirect("home")
 
     try:
@@ -714,6 +733,11 @@ def chore_create(request):
         messages.error(request, "Title is required.")
         return redirect("chores")
 
+    title_max = Chore._meta.get_field("title").max_length
+    if len(title) > title_max:
+        messages.error(request, f"Title must be {title_max} characters or fewer.")
+        return redirect("chores")
+
     # Difficulty is an int in [1..5]; reject out-of-range values.
     try:
         difficulty = int(difficulty_raw) if difficulty_raw else 1
@@ -849,8 +873,35 @@ def chore_toggle_done(request, chore_id: int):
     if not proof:
         messages.error(request, "Please attach a photo as proof to complete this chore.")
         return redirect("chores")
-    if getattr(proof, "content_type", "").split("/")[0] != "image":
+
+    file_size = getattr(proof, "size", None)
+    if file_size and file_size > MAX_PROOF_IMAGE_BYTES:
+        max_size_mb = round(MAX_PROOF_IMAGE_BYTES / (1024 * 1024), 2)
+        messages.error(request, f"Image is too large. Please upload a file under {max_size_mb} MB.")
+        return redirect("chores")
+
+    content_type = (getattr(proof, "content_type", "") or "").lower()
+    if content_type and not content_type.startswith("image/"):
         messages.error(request, "The uploaded file must be an image.")
+        return redirect("chores")
+
+    image_format = ""
+    try:
+        proof.seek(0)
+        with Image.open(proof) as uploaded_image:
+            uploaded_image.verify()
+            image_format = (uploaded_image.format or "").upper()
+    except (UnidentifiedImageError, OSError):
+        messages.error(request, "The uploaded file is not a valid image.")
+        return redirect("chores")
+    finally:
+        try:
+            proof.seek(0)
+        except Exception:
+            pass
+
+    if image_format and image_format not in ALLOWED_PROOF_IMAGE_FORMATS:
+        messages.error(request, "Unsupported image format. Please upload a JPG, PNG, GIF, or WEBP file.")
         return redirect("chores")
 
     # Persist the uploaded proof, mark the chore as done, and record who/when
@@ -957,7 +1008,22 @@ def expense_create(request):
         messages.error(request, "Title, amount, and payer are required.")
         return redirect("expenses")
 
-    if not Membership.objects.filter(household=household, user_id=paid_by_id).exists():
+    title_max = Expense._meta.get_field("title").max_length
+    if len(title) > title_max:
+        messages.error(request, f"Title must be {title_max} characters or fewer.")
+        return redirect("expenses")
+
+    if note and len(note) > MAX_EXPENSE_NOTE_LENGTH:
+        messages.error(request, f"Note must be {MAX_EXPENSE_NOTE_LENGTH} characters or fewer.")
+        return redirect("expenses")
+
+    try:
+        paid_by_int = int(paid_by_id)
+    except (TypeError, ValueError):
+        messages.error(request, "Invalid payer selection.")
+        return redirect("expenses")
+
+    if not Membership.objects.filter(household=household, user_id=paid_by_int).exists():
         messages.error(request, "Payer must be a household member.")
         return redirect("expenses")
 
@@ -969,12 +1035,19 @@ def expense_create(request):
         messages.error(request, "Invalid amount.")
         return redirect("expenses")
 
+    if total_cents <= 0:
+        messages.error(request, "Amount must be greater than zero.")
+        return redirect("expenses")
+    if total_cents > MAX_EXPENSE_CENTS:
+        messages.error(request, "Amount exceeds the maximum allowed for a single expense.")
+        return redirect("expenses")
+
     # Create the core Expense row before generating share records.
     expense = Expense.objects.create(
         household=household,
         title=title,
         total_cents=total_cents,
-        paid_by_id=int(paid_by_id),
+        paid_by_id=paid_by_int,
         created_by=request.user,
         note=note,
     )
