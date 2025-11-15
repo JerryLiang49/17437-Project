@@ -18,7 +18,7 @@
 
       <label class="field">
         <span>Total ($)</span>
-        <input type="number" name="total" step="0.01" min="0" placeholder="52.34" required>
+        <input type="number" name="total" step="0.01" min="0" inputmode="decimal" placeholder="52.34" required>
       </label>
 
       <label class="field">
@@ -55,10 +55,10 @@
               <span class="you-tag">• {{ e.created_at|date:"M j, Y" }}</span>
             </div>
 
-            <div style="display:flex;gap:8px;">
+            <div style="display:flex; gap:8px;">
               <form method="post" action="{% url 'expense-delete' e.id %}">
                 {% csrf_token %}
-                <button class="icon-btn icon-btn--danger" title="Delete" aria-label="Delete">×</button>
+                <button class="icon-btn icon-btn--danger" title="Delete expense" aria-label="Delete expense">×</button>
               </form>
             </div>
           </li>
@@ -92,13 +92,10 @@
                         <span class="role-tag">paid</span>
                       {% else %}
                         {% if s.user_id == request.user.id %}
-                          <!-- Pay with Stripe -->
                           <form method="post" action="{% url 'expense-share-checkout' s.id %}" style="display:inline;">
                             {% csrf_token %}
                             <button class="btn btn-primary">Pay with card</button>
                           </form>
-
-                          <!-- Optional: allow manual mark-as-paid (UNPAID -> PAID only) -->
                           <form method="post" action="{% url 'expense-share-toggle' s.id %}" style="display:inline; margin-left:6px;">
                             {% csrf_token %}
                             <button class="btn btn-ghost" title="Mark as paid">Mark paid</button>
@@ -108,7 +105,6 @@
                         {% endif %}
                       {% endif %}
                     </td>
-
                   </tr>
                 {% empty %}
                   <tr><td colspan="4" class="muted">No shares</td></tr>
@@ -116,7 +112,6 @@
               </tbody>
             </table>
           </div>
-
         {% endfor %}
       </ul>
     {% else %}

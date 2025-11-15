@@ -25,36 +25,33 @@
 
       <form method="post" action="{% url 'household-leave' %}" class="mt">
         {% csrf_token %}
-        <button class="btn btn-ghost danger" type="submit">Leave household</button>
+        <button class="btn btn-ghost danger" type="submit" aria-label="Leave household">Leave household</button>
       </form>
     </section>
 
-   <section class="card mt">
-    <h3>Members</h3>
-    <ul class="member-list">
-      {% for m in members %}
-        <li class="member-row">
-          <span class="member-name">
-            {{ m.name }}{% if m.you %} <span class="you-tag">(you)</span>{% endif %}
-            {% if m.is_owner %} <span class="role-tag">owner</span>{% endif %}
-          </span>
+    <section class="card mt">
+      <h3>Members</h3>
+      <ul class="member-list">
+        {% for m in members %}
+          <li class="member-row">
+            <span class="member-name">
+              {{ m.name }}{% if m.you %} <span class="you-tag">(you)</span>{% endif %}
+              {% if m.is_owner %} <span class="role-tag">owner</span>{% endif %}
+            </span>
 
-          {% if is_owner and not m.you %}
-            {% url 'household-member-remove' m.user_id as kick_url %}
-            <form method="post" action="{{ kick_url }}">
-              {% csrf_token %}
-              <button class="icon-btn icon-btn--danger" type="submit" aria-label="Remove member">
-                ×
-              </button>
-            </form>
-          {% endif %}
-        </li>
-      {% empty %}
-        <p class="muted">No members yet.</p>
-      {% endfor %}
-    </ul>
-  </section>
-
+            {% if is_owner and not m.you %}
+              {% url 'household-member-remove' m.user_id as kick_url %}
+              <form method="post" action="{{ kick_url }}">
+                {% csrf_token %}
+                <button class="icon-btn icon-btn--danger" type="submit" aria-label="Remove member">×</button>
+              </form>
+            {% endif %}
+          </li>
+        {% empty %}
+          <p class="muted">No members yet.</p>
+        {% endfor %}
+      </ul>
+    </section>
 
   {% else %}
     <!-- Not in a household: Create or Join -->

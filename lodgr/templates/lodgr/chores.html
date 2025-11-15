@@ -40,11 +40,10 @@
         </select>
       </label>
 
-
       <button class="btn btn-primary" type="submit">Add chore</button>
     </form>
 
-    <hr style="border:none;height:1px;background:rgba(255,255,255,0.12);margin:16px 0;">
+    <hr style="border:none; height:1px; background:rgba(255,255,255,0.12); margin:16px 0;">
 
     <form method="post" action="{% url 'chore-assign' %}">
       {% csrf_token %}
@@ -86,16 +85,15 @@
 
               <div class="member-actions">
                 {% if c.assigned_to_id == request.user.id %}
-                  <!-- Top: submit button -->
-                  <form method="post"
-                        action="{% url 'chore-toggle' c.id %}"
-                        enctype="multipart/form-data"
-                        class="proof-form">
+                  <form
+                    method="post"
+                    action="{% url 'chore-toggle' c.id %}"
+                    enctype="multipart/form-data"
+                    class="proof-form"
+                  >
                     {% csrf_token %}
                     <button class="btn btn-primary" type="submit">Mark done with photo</button>
-
-                    <!-- Bottom: file input (pinned by column layout) -->
-                    <input class="file-input" type="file" name="proof_image" accept="image/*" required>
+                    <input class="file-input" type="file" name="proof_image" accept="image/*" required aria-label="Upload proof image">
                   </form>
                 {% else %}
                   <span class="muted">Only the assignee can complete.</span>
@@ -132,19 +130,20 @@
 
             <div class="member-actions">
               {% if c.proof_image %}
-                <a href="{{ c.proof_image.url }}" target="_blank" rel="noopener" title="View proof">
-                  <img src="{{ c.proof_image.url }}" alt="Proof"
-                      style="width:56px;height:56px;object-fit:cover;border-radius:6px;border:1px solid var(--border);">
+                <a href="{{ c.proof_image.url }}" target="_blank" rel="noopener noreferrer" title="View proof image">
+                  <img
+                    src="{{ c.proof_image.url }}"
+                    alt="Proof image"
+                    style="width:56px; height:56px; object-fit:cover; border-radius:6px; border:1px solid var(--border);"
+                  >
                 </a>
               {% endif %}
 
-              <!-- Anyone in the household may delete a DONE chore -->
               <form method="post" action="{% url 'chore-delete' c.id %}" style="margin-top:8px;">
                 {% csrf_token %}
                 <button class="btn danger" type="submit">Delete</button>
               </form>
             </div>
-
           </li>
         {% endif %}
       {% empty %}
