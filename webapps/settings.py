@@ -27,7 +27,7 @@ CONFIG.read(BASE_DIR / "config.ini")
 SECRET_KEY = CONFIG.get("Django", "secret")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = False
+DEBUG = True
 
 ALLOWED_HOSTS = ['*']
 
