@@ -64,7 +64,7 @@ class Household(TimeStampedModel):
     password_hash = models.CharField(max_length=128)
 
     # Google Calendar integration (created by owner’s Google account)
-    gcal_id = models.CharField(
+    gcal_id = models.TextField(
         blank=True, null=True,
         help_text="Google Calendar ID for this household"
     )
