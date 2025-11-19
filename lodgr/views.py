@@ -9,7 +9,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth import logout as auth_logout
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -415,6 +415,10 @@ def createHousehold(request):
         # requests get bounced to the dashboard where the form lives.
         return redirect("home")
 
+    # Serialize household creation per user so double-submits cannot slip past
+    # the membership uniqueness constraint.
+    get_user_model().objects.select_for_update().get(pk=request.user.id)
+
     # Enforce single-household membership (also backed by DB constraint).
     if Membership.objects.filter(user=request.user).exists():
         messages.info(request, "You’re already in a household.")
@@ -432,18 +436,9 @@ def createHousehold(request):
         messages.error(request, f"Household name must be {name_max} characters or fewer.")
         return redirect("home")
 
-    # Generate unique human-friendly join code, avoiding ambiguous chars.
-    for _ in range(10):
-        code = Household.generate_join_code()
-        if not Household.objects.filter(join_code=code).exists():
-            break
-    else:
-        messages.error(request, "Couldn’t generate a join code. Try again.")
-        return redirect("home")
-
     # Instantiate the Household (without saving yet) and hash the chosen
     # password so only a salted hash makes it to the database.
-    h = Household(name=name, owner=request.user, join_code=code)
+    h = Household(name=name, owner=request.user)
     h.set_password(password)
 
     # Bonus UX: auto-provision a shared calendar on creation so members can see
@@ -454,10 +449,41 @@ def createHousehold(request):
         h.gcal_id = cal_id
         h.gcal_embed_src = embed_url
 
-    # Persist the household first; once we have its primary key we can write the
-    # Membership row that ties the creator to it as the owner.
-    h.save()
-    Membership.objects.create(user=request.user, household=h, role="owner")
+    # Persist the household while handling rare join-code collisions via DB
+    # constraints instead of just a manual pre-check.
+    saved = False
+    max_attempts = 10
+    for attempt in range(max_attempts):
+        code = Household.generate_join_code()
+        if Household.objects.filter(join_code=code).exists():
+            continue
+        h.join_code = code
+        try:
+            # Nested atomic block → savepoint so we can retry without rolling
+            # back the entire view if a unique constraint trips.
+            with transaction.atomic():
+                h.save()
+        except IntegrityError:
+            if attempt == max_attempts - 1:
+                messages.error(request, "Couldn’t generate a join code. Try again.")
+                return redirect("home")
+            continue
+        saved = True
+        break
+
+    if not saved:
+        messages.error(request, "Couldn’t generate a join code. Try again.")
+        return redirect("home")
+
+    membership, created = Membership.objects.get_or_create(
+        user=request.user, defaults={"household": h, "role": "owner"}
+    )
+    if not created:
+        # Another request finished creating a household for this user first;
+        # delete the newly created household to avoid an orphan and bail.
+        h.delete()
+        messages.info(request, "You’re already in a household.")
+        return redirect("home")
 
     # Tailored messaging depending on calendar provisioning result.
     if cal_id:
@@ -487,6 +513,10 @@ def join_household(request):
     if request.method != "POST":
         # Join flow should only be invoked via POST submission from the form.
         return redirect("home")
+
+    # Lock the user row so two concurrent join attempts cannot both insert
+    # memberships for the same account.
+    get_user_model().objects.select_for_update().get(pk=request.user.id)
 
     if Membership.objects.filter(user=request.user).exists():
         messages.info(request, "You’re already in a household.")
@@ -518,7 +548,12 @@ def join_household(request):
 
     # Persist the membership linking this user to the household. Role defaults
     # to "member" for joiners.
-    Membership.objects.create(user=request.user, household=h, role="member")
+    membership, created = Membership.objects.get_or_create(
+        user=request.user, defaults={"household": h, "role": "member"}
+    )
+    if not created:
+        messages.info(request, "You’re already in a household.")
+        return redirect("home")
 
     # Calendar sharing: use owner's Google credentials to grant write access.
     if h.gcal_id and request.user.email:
@@ -841,7 +876,6 @@ def chore_assign(request):
 
 
 @login_required
-@transaction.atomic
 def chore_toggle_done(request, chore_id: int):
     """
     POST-only:
@@ -854,19 +888,6 @@ def chore_toggle_done(request, chore_id: int):
     """
     mem, household = _require_membership(request)
     if not mem or request.method != "POST":
-        return redirect("chores")
-
-    # select_for_update ensures no one else can update the same chore while we
-    # validate and flag it as done.
-    # Only consider chores inside this household and lock them for deletion.
-    chore = get_object_or_404(Chore.objects.select_for_update(), id=chore_id, household=household)
-
-    if chore.status == ChoreStatus.DONE:
-        messages.info(request, "This chore is already marked as done.")
-        return redirect("chores")
-
-    if not chore.assigned_to_id or chore.assigned_to_id != request.user.id:
-        messages.error(request, "Only the assigned user can complete this chore.")
         return redirect("chores")
 
     proof = request.FILES.get("proof_image")
@@ -904,13 +925,35 @@ def chore_toggle_done(request, chore_id: int):
         messages.error(request, "Unsupported image format. Please upload a JPG, PNG, GIF, or WEBP file.")
         return redirect("chores")
 
-    # Persist the uploaded proof, mark the chore as done, and record who/when
-    # completed it so the UI can show audit data.
-    chore.proof_image = proof
-    chore.status = ChoreStatus.DONE
-    chore.completed_by = request.user
-    chore.completed_at = timezone.now()
-    chore.save(update_fields=["proof_image", "status", "completed_by", "completed_at", "updated_at"])
+    # Perform the chore status update within a tight transaction so SQLite only
+    # holds the write lock during the quick DB work, not while we run image
+    # validation above.
+    with transaction.atomic():
+        chore = get_object_or_404(
+            Chore.objects.select_for_update(), id=chore_id, household=household
+        )
+
+        if chore.status == ChoreStatus.DONE:
+            messages.info(request, "This chore is already marked as done.")
+            return redirect("chores")
+
+        if not chore.assigned_to_id or chore.assigned_to_id != request.user.id:
+            messages.error(request, "Only the assigned user can complete this chore.")
+            return redirect("chores")
+
+        chore.proof_image = proof
+        chore.status = ChoreStatus.DONE
+        chore.completed_by = request.user
+        chore.completed_at = timezone.now()
+        chore.save(
+            update_fields=[
+                "proof_image",
+                "status",
+                "completed_by",
+                "completed_at",
+                "updated_at",
+            ]
+        )
 
     messages.success(request, "Chore completed with proof. Nice work!")
     return redirect("chores")
@@ -1255,6 +1298,7 @@ def stripe_cancel(request):
 
 
 @csrf_exempt
+@transaction.atomic
 def stripe_webhook(request):
     """
     Stripe webhook:
