@@ -28,3 +28,4 @@ __pycache__/
 config.ini
 # Secrets
 config.ini
+git-push.log
