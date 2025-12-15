@@ -1,66 +1,21 @@
-
-# Python/Django
-__pycache__/
-*.pyc
-*.sqlite3
-/media/
-
-# Django/Python
+# Python
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
-*.sqlite3
-/media/
-
-# Virtual env
+.venv/
 venv/
-.env
 
-# Python/Django
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-*.sqlite3
-/media/
-
-config.ini
-# Secrets
-config.ini
-git-push.log
-# secrets / local config
-config.ini
-.env
-
-# local db
+# Django / local env
 db.sqlite3
 *.sqlite3
-
-# python junk
-__pycache__/
-*.pyc
-
-# virtualenv
-venv/
-# secrets / local config
 config.ini
 .env
+.env.*
+*.log
 
-# local db
-db.sqlite3
-*.sqlite3
+# OS
+.DS_Store
 
-# python junk
-__pycache__/
-*.pyc
-
-# virtualenv
-venv/
-config.ini
-.env
-db.sqlite3
-*.sqlite3
-venv/
-__pycache__/
-*.pyc
+# Media / uploads (optional)
+media/
