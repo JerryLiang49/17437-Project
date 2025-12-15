@@ -29,3 +29,38 @@ config.ini
 # Secrets
 config.ini
 git-push.log
+# secrets / local config
+config.ini
+.env
+
+# local db
+db.sqlite3
+*.sqlite3
+
+# python junk
+__pycache__/
+*.pyc
+
+# virtualenv
+venv/
+# secrets / local config
+config.ini
+.env
+
+# local db
+db.sqlite3
+*.sqlite3
+
+# python junk
+__pycache__/
+*.pyc
+
+# virtualenv
+venv/
+config.ini
+.env
+db.sqlite3
+*.sqlite3
+venv/
+__pycache__/
+*.pyc
